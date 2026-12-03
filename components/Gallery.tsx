@@ -5,6 +5,7 @@ import { motion, AnimatePresence, PanInfo } from 'framer-motion';
 import { Sparkles, MapPin, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import { co2PourRealisation } from '@/data/co2';
 import { REALISATIONS as PROJECTS } from '@/data/realisations';
+import { CurseurSimulation } from './CurseurSimulation';
 
 const slideVariants = {
   enter: (direction: number) => ({ x: direction > 0 ? 60 : -60, opacity: 0 }),
@@ -92,12 +93,16 @@ export const Gallery: React.FC = () => {
               >
                 {/* Grande photo au format portrait */}
                 <div className="relative aspect-[3/4] md:aspect-auto md:min-h-[520px] lg:min-h-[580px] overflow-hidden bg-stone-100">
-                  <img
-                    src={project.image}
-                    alt={project.alt}
-                    draggable={false}
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
+                  {project.imageVide ? (
+                    <CurseurSimulation image={project.image} imageVide={project.imageVide} alt={project.alt} />
+                  ) : (
+                    <img
+                      src={project.image}
+                      alt={project.alt}
+                      draggable={false}
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
 
                   {/* Badge en haut à droite */}

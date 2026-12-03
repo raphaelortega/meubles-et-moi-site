@@ -21,6 +21,11 @@ export interface Realisation {
   image: string;
   /** Photo paysage 16:9 (miniature de la page méthode) */
   imageLarge: string;
+  /**
+   * Même photo, mobilier effacé par retouche automatique (pas une vraie photo « avant »).
+   * Affichée dans le curseur de la carte avec la mention « Simulation : pièce vidée numériquement ».
+   */
+  imageVide?: string;
 }
 
 export const REALISATIONS: Realisation[] = [
@@ -36,6 +41,7 @@ export const REALISATIONS: Realisation[] = [
     alt: 'Séjour haussmannien à Paris : canapé en velours bleu nuit, table ronde en bois, cheminée en marbre et parquet en chevrons',
     image: '/images/realisations/realisation-paris-mobile.jpg',
     imageLarge: '/images/realisations/realisation-paris-large.jpg',
+    imageVide: '/images/realisations/realisation-paris-vide.jpg',
   },
   {
     id: 'verriere-atelier',
@@ -47,6 +53,7 @@ export const REALISATIONS: Realisation[] = [
     alt: 'Appartement à Lyon : salon avec canapé gris, cuisine avec bar en bois, suspensions et verrière noire',
     image: '/images/realisations/realisation-loft-mobile.jpg',
     imageLarge: '/images/realisations/realisation-loft-large.jpg',
+    imageVide: '/images/realisations/realisation-loft-vide.jpg',
   },
   {
     id: 'scandinave-lumineux',
@@ -58,6 +65,7 @@ export const REALISATIONS: Realisation[] = [
     alt: 'Salon scandinave à Lyon : canapé gris, grande bibliothèque en bois, meuble TV et table basse blancs',
     image: '/images/realisations/realisation-scandinave-mobile.jpg',
     imageLarge: '/images/realisations/realisation-scandinave-large.jpg',
+    imageVide: '/images/realisations/realisation-scandinave-vide.jpg',
   },
   {
     id: 'retro-chic',
@@ -69,6 +77,7 @@ export const REALISATIONS: Realisation[] = [
     alt: 'Séjour vintage à Lyon : table en bois massif, chaises rétro, canapé gris et table basse en verre',
     image: '/images/realisations/realisation-vintage-mobile.jpg',
     imageLarge: '/images/realisations/realisation-vintage-large.jpg',
+    imageVide: '/images/realisations/realisation-vintage-vide.jpg',
   },
   {
     id: 'nordique-convivial',
@@ -81,5 +90,6 @@ export const REALISATIONS: Realisation[] = [
     alt: 'Séjour à Villeurbanne : canapé gris et coussins vichy rouges, table noire et chaises coque blanches',
     image: '/images/realisations/realisation-villeurbanne-mobile.jpg',
     imageLarge: '/images/realisations/realisation-villeurbanne-large.jpg',
+    imageVide: '/images/realisations/realisation-villeurbanne-vide.jpg',
   },
 ];
