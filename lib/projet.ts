@@ -1,0 +1,82 @@
+// Outils du configurateur : valeurs par défaut, texte envoyé avec la demande de devis, liste minimale.
+import { MEUBLES, MEUBLE_PAR_ID, MINIMUM_MEUBLE, Meuble } from '@/data/catalogue';
+import { ArticleProjet, Piece3D, pieceParDefaut } from './plan3d';
+
+export const optionsParDefaut = (m: Meuble): Record<string, string> => Object.fromEntries(m.options.map((o) => [o.id, o.defaut]));
+
+let compteur = 0;
+export const nouvelUid = () => `a${Date.now().toString(36)}${(compteur++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export function nouvelArticle(meubleId: string, pieces: Piece3D[], quantite?: number): ArticleProjet {
+  const m = MEUBLE_PAR_ID[meubleId];
+  return {
+    uid: nouvelUid(),
+    meubleId,
+    piece: pieceParDefaut(m.zone, pieces),
+    options: optionsParDefaut(m),
+    quantite: quantite ?? m.quantiteDefaut ?? 1,
+    precisions: '',
+  };
+}
+
+export const nombreArticles = (articles: ArticleProjet[]) => articles.reduce((n, a) => n + a.quantite, 0);
+
+/** « 3 places · D'angle · Tissu · Gris clair » */
+export function resumeOptions(a: ArticleProjet): string {
+  const m = MEUBLE_PAR_ID[a.meubleId];
+  if (!m) return '';
+  return m.options
+    .map((o) => a.options[o.id])
+    .filter((v) => v && v !== 'Peu importe' && v !== 'Non' && v !== 'Sans')
+    .join(' · ');
+}
+
+/** Après un changement de type de logement, replace les meubles dont la pièce n'existe plus */
+export function adapterAuPlan(articles: ArticleProjet[], pieces: Piece3D[]): ArticleProjet[] {
+  let change = false;
+  const res = articles.map((a) => {
+    if (a.piece === null || pieces.some((p) => p.id === a.piece)) return a;
+    change = true;
+    return { ...a, piece: pieceParDefaut(MEUBLE_PAR_ID[a.meubleId]?.zone ?? 'salon', pieces) };
+  });
+  return change ? res : articles;
+}
+
+/** Ajoute ce qui manque pour la liste minimale d'un logement loué meublé (décret n° 2015-981) */
+export function ajouterMinimumLegal(articles: ArticleProjet[], pieces: Piece3D[]): { articles: ArticleProjet[]; ajoutes: string[] } {
+  const chambres = pieces.filter((p) => p.type === 'chambre' || p.type === 'studio').map((p) => p.id);
+  const ajouts: ArticleProjet[] = [];
+  for (const item of MINIMUM_MEUBLE) {
+    const cibles = item.parChambre ? chambres : [null];
+    for (const cible of cibles) {
+      const base = nouvelArticle(item.id, pieces, item.quantite);
+      const piece = cible ?? base.piece;
+      const dejaLa = articles.some((a) => a.meubleId === item.id && a.piece === piece);
+      if (dejaLa) continue;
+      ajouts.push({ ...base, piece });
+    }
+  }
+  return { articles: [...articles, ...ajouts], ajoutes: ajouts.map((a) => a.uid) };
+}
+
+/** Texte de la liste, regroupée par pièce, pour l'e-mail de demande de devis */
+export function formaterListe(articles: ArticleProjet[], pieces: Piece3D[]): string {
+  if (articles.length === 0) return 'Aucun meuble sélectionné (à définir ensemble)';
+  const groupes: { nom: string; lignes: string[] }[] = [];
+  const ordre = [...pieces.map((p) => ({ id: p.id as string | null, nom: p.nom })), { id: null, nom: 'Linge & maison' }];
+  for (const g of ordre) {
+    const ici = articles.filter((a) => a.piece === g.id);
+    if (ici.length === 0) continue;
+    groupes.push({
+      nom: g.nom.toUpperCase(),
+      lignes: ici.map((a) => {
+        const nom = MEUBLE_PAR_ID[a.meubleId]?.nom ?? a.meubleId;
+        const opts = resumeOptions(a);
+        return `• ${nom} ×${a.quantite}${opts ? ` — ${opts}` : ''}${a.precisions.trim() ? ` — « ${a.precisions.trim()} »` : ''}`;
+      }),
+    });
+  }
+  return groupes.map((g) => `${g.nom}\n${g.lignes.join('\n')}`).join('\n\n');
+}
+
+export const MEUBLES_PAR_ZONE = (zone: string) => MEUBLES.filter((m) => m.zone === zone);

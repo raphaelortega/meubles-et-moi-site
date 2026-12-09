@@ -8,11 +8,20 @@ import {
   CheckCircle2, 
   AlertCircle, 
   Loader2, 
-  ArrowRight
+  ArrowRight,
+  ArrowLeft,
+  Sofa,
 } from 'lucide-react';
 import { submitLead } from '@/lib/supabase';
 import { getAttributionSummary } from '@/lib/attribution';
 import { LeadFormData } from '@/types';
+import { ComposerProjet } from '@/components/composer/ComposerProjet';
+import { ArticleProjet, planLogement } from '@/lib/plan3d';
+import { formaterListe, nombreArticles } from '@/lib/projet';
+
+// Liste de meubles en cours, gardée dans le navigateur du visiteur pour ne pas la perdre en fermant la fenêtre
+const CLE_PROJET = 'mm_projet_meubles';
+const ETAPES = ['Logement', 'Meubles', 'Coordonnées'] as const;
 
 // Correspondance surface → type de logement (aucun prix : aucun tarif n'est validé par les fondateurs)
 export interface TrancheLogement {
@@ -140,6 +149,32 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     message: '',
   });
 
+  const [etape, setEtape] = useState<1 | 2 | 3>(1);
+  const [articles, setArticles] = useState<ArticleProjet[]>([]);
+  const projetCharge = useRef(false);
+
+  useEffect(() => {
+    try {
+      const brut = window.localStorage.getItem(CLE_PROJET);
+      if (brut) {
+        const liste = JSON.parse(brut);
+        if (Array.isArray(liste)) setArticles(liste);
+      }
+    } catch {
+      // stockage indisponible : la liste vaut pour la visite en cours
+    }
+    projetCharge.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!projetCharge.current) return;
+    try {
+      window.localStorage.setItem(CLE_PROJET, JSON.stringify(articles));
+    } catch {
+      // ignore
+    }
+  }, [articles]);
+
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -160,6 +195,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   }, [success]);
 
   const currentTier = getTrancheLogement(surface);
+  const piecesPlan = React.useMemo(() => planLogement(currentTier.typeLabel), [currentTier.typeLabel]);
+  const totalArticles = nombreArticles(articles);
 
   useEffect(() => {
     if (simulatorData) {
@@ -242,6 +279,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       email: formData.email.trim(),
       quartier_ville: formData.ville.trim() || 'Lyon',
       connu_par: formData.connu_par || 'Non renseigné',
+      liste_meubles: formaterListe(articles, piecesPlan),
+      nombre_articles: totalArticles,
     };
 
     const attribution = getAttributionSummary();
@@ -288,6 +327,9 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 ✨ AMBIANCE RECHERCHÉE
 ${payload.ambiance_souhaitee}
 
+🛋️ MEUBLES SOUHAITÉS (${payload.nombre_articles} article${payload.nombre_articles > 1 ? 's' : ''}, plan ${payload.type_bien})
+${payload.liste_meubles}
+
 🍳 ÉQUIPEMENTS DÉJÀ EN PLACE (À DÉDUIRE DU DEVIS)
 ${payload.equipement_existant_detail}${simulatorSection}${provenanceSection}
 
@@ -313,6 +355,8 @@ Meubles&moi • Mobilier durable & sélection soignée`;
         "🏡 Type de bien": payload.type_bien,
         "📐 Surface": payload.surface_m2,
         "✨ Ambiance souhaitée": payload.ambiance_souhaitee,
+        "🛋️ Meubles souhaités": payload.liste_meubles,
+        "🛋️ Nombre d'articles": payload.nombre_articles,
         "🍳 Équipements en place": payload.equipement_existant_detail,
         "📅 Date souhaitée": dateSouhaitee,
         "🧭 Provenance": attribution.provenance,
@@ -340,6 +384,8 @@ Meubles&moi • Mobilier durable & sélection soignée`;
         surface_m2: payload.surface_m2,
         ambiance_souhaitee: payload.ambiance_souhaitee,
         equipement_existant_detail: payload.equipement_existant_detail,
+        liste_meubles: payload.liste_meubles,
+        nombre_articles: payload.nombre_articles,
         date_souhaitee: dateSouhaitee,
         provenance: attribution.provenance,
         provenance_premiere_visite: attribution.premiere_visite,
@@ -365,6 +411,8 @@ Meubles&moi • Mobilier durable & sélection soignée`;
 
       if (hasSuccess) {
         setSuccess(true);
+        setArticles([]);
+        setEtape(1);
         if (typeof window !== 'undefined' && window.fbq) {
           leadTrackedRef.current = true;
           window.fbq('track', 'Lead');
@@ -380,7 +428,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
             surface_m2: surface,
             date_souhaitee: formData.date_souhaitee,
             pack_selectionne: `${payload.type_bien} (${surface} m²)`,
-            message: `Ambiance: ${payload.ambiance_souhaitee} | Équipements: ${payload.equipement_existant_detail} | Connu via: ${payload.connu_par} | Provenance: ${attribution.provenance}${hasSimulatorData ? ` | Lien pré-rempli (CP: ${simulatorData?.cp || 'N/A'}, Loyer nu: ${simulatorData?.loyerNu || 'N/A'}€, Meublé: ${simulatorData?.loyerMeuble || 'N/A'}€, Source: ${simulatorData?.utmSource || 'lien pré-rempli'})` : ''}`,
+            message: `Meubles (${payload.nombre_articles}): ${payload.liste_meubles.replace(/\n+/g, ' ').slice(0, 1500)} | Ambiance: ${payload.ambiance_souhaitee} | Équipements: ${payload.equipement_existant_detail} | Connu via: ${payload.connu_par} | Provenance: ${attribution.provenance}${hasSimulatorData ? ` | Lien pré-rempli (CP: ${simulatorData?.cp || 'N/A'}, Loyer nu: ${simulatorData?.loyerNu || 'N/A'}€, Meublé: ${simulatorData?.loyerMeuble || 'N/A'}€, Source: ${simulatorData?.utmSource || 'lien pré-rempli'})` : ''}`,
           }, { skipEmailNotification: true }).catch(() => {});
         } catch {
           // ignore
@@ -412,10 +460,29 @@ Meubles&moi • Mobilier durable & sélection soignée`;
     }
   };
 
+  const grand = etape === 2 && !success;
+  const indicateur = (
+    <ol className="flex items-center gap-1.5 text-[11px] font-bold" aria-label="Étapes de la demande">
+      {ETAPES.map((nom, k) => {
+        const n = k + 1;
+        const actif = n === etape;
+        return (
+          <li key={nom} className="flex items-center gap-1.5" aria-current={actif ? 'step' : undefined}>
+            <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${actif ? 'bg-[#C55D45] text-white' : n < etape ? 'bg-[#063B39] text-white' : 'bg-stone-200 text-[#063B39]/60'}`}>
+              {n}
+            </span>
+            <span className={actif ? 'text-[#063B39]' : 'hidden sm:inline text-[#063B39]/50'}>{nom}</span>
+            {n < ETAPES.length && <span className="w-3 sm:w-5 h-px bg-stone-300" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+        <div className={`fixed inset-0 z-50 flex items-center justify-center overflow-y-auto ${grand ? 'p-0 sm:p-4' : 'p-4 sm:p-6'}`}>
           {/* Backdrop avec flou */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -431,7 +498,9 @@ Meubles&moi • Mobilier durable & sélection soignée`;
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 20 }}
             transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className="relative w-full max-w-2xl bg-white rounded-3xl sm:rounded-4xl shadow-lift border border-[#063B39]/10 overflow-hidden z-10 my-6 max-h-[90vh] flex flex-col"
+            className={`relative w-full bg-white shadow-lift border border-[#063B39]/10 overflow-hidden z-10 flex flex-col transition-[max-width] duration-300 ${
+              grand ? 'max-w-6xl h-[100dvh] sm:h-[92vh] rounded-none sm:rounded-3xl' : 'max-w-2xl my-6 max-h-[90vh] rounded-3xl sm:rounded-4xl'
+            }`}
           >
             {/* Bouton fermeture */}
             <button
@@ -465,8 +534,49 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                   </button>
                 </div>
               </div>
+            ) : etape === 2 ? (
+              <>
+                {/* Étape 2 : composition du projet, meuble par meuble */}
+                <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 pr-14 sm:pr-16 border-b border-stone-200/80 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg sm:text-2xl font-extrabold text-[#063B39] tracking-tight">
+                      Composez votre projet, meuble par meuble
+                    </h2>
+                    <p className="text-[11px] sm:text-xs text-[#063B39]/65 mt-0.5">
+                      {currentTier.typeLabel} • {surface} m². Plus votre liste est précise, plus notre sélection vous ressemblera.
+                    </p>
+                  </div>
+                  {indicateur}
+                </div>
+                <div className="flex-1 min-h-0 min-w-0">
+                  <ComposerProjet typeLogement={currentTier.typeLabel} articles={articles} onChange={setArticles} />
+                </div>
+                <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-stone-200/80 flex items-center justify-between gap-3 bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setEtape(1)}
+                    className="px-4 py-3 rounded-full text-xs font-bold text-[#063B39]/70 hover:text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1.5"
+                  >
+                    <ArrowLeft className="w-4 h-4" /> Retour
+                  </button>
+                  <span className="hidden md:block text-xs text-[#063B39]/60 text-center">
+                    {totalArticles === 0
+                      ? 'Vous pouvez aussi passer cette étape et en parler avec nous.'
+                      : `${totalArticles} article${totalArticles > 1 ? 's' : ''} dans votre projet`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEtape(3)}
+                    className="px-5 sm:px-6 py-3 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-glow-terracotta transition-colors"
+                  >
+                    {totalArticles === 0 ? 'Passer cette étape' : `Continuer (${totalArticles})`}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </>
             ) : (
               <div className="overflow-y-auto px-5 py-6 sm:p-8 space-y-5">
+                <div className="pr-10">{indicateur}</div>
                 {/* En-tête */}
                 <div>
                   <div className="flex items-center gap-2 mb-2">
@@ -512,7 +622,9 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                   </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-5">
+
+                {etape === 1 ? (
+                  <div className="space-y-5">
                   {/* 1. Sélecteur Type de bien & Surface synchronisés */}
                   <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-stone-200/80 space-y-3.5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
@@ -597,6 +709,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                     </div>
                   </div>
 
+
                   {/* 3. Ambiance souhaitée : Saisie libre en quelques lignes par l'utilisateur */}
                   <div>
                     <div className="flex justify-between items-baseline mb-1.5">
@@ -631,6 +744,48 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                       ))}
                     </div>
                   </div>
+
+
+                    <div className="pt-1 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setEtape(2)}
+                        className="w-full py-3.5 sm:py-4 px-6 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-glow-terracotta transition-colors cursor-pointer"
+                      >
+                        <Sofa className="w-4 h-4" />
+                        <span>Choisir mes meubles</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                      <p className="text-center text-[11px] text-[#063B39]/60">
+                        Canapé, lit, table, couleurs, matières… et votre appartement se meuble sous vos yeux.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setEtape(3)}
+                        className="w-full py-2 text-xs font-semibold text-[#063B39]/55 hover:text-[#063B39] underline underline-offset-4"
+                      >
+                        Passer : je préfère en parler directement avec vous
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmit} className="space-y-5">
+                    {/* Récapitulatif du projet */}
+                    <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-stone-200/80 flex items-start justify-between gap-3">
+                      <div className="text-xs text-[#063B39]">
+                        <p className="font-bold">
+                          Votre projet : {currentTier.typeLabel} • {surface} m²
+                        </p>
+                        <p className="text-[#063B39]/65 mt-0.5">
+                          {totalArticles > 0
+                            ? `${totalArticles} article${totalArticles > 1 ? 's' : ''} dans votre liste de meubles`
+                            : 'Pas de liste de meubles : nous en parlerons ensemble.'}
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => setEtape(2)} className="shrink-0 text-xs font-bold text-[#C55D45] underline underline-offset-4">
+                        {totalArticles > 0 ? 'Modifier' : 'Composer ma liste'}
+                      </button>
+                    </div>
 
                   {/* 4. Coordonnées de contact */}
                   <div className="space-y-3 pt-1">
@@ -717,6 +872,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                     </div>
                   </div>
 
+
                   {/* 5. Bouton CTA */}
                   <div className="pt-2">
                     <motion.button
@@ -755,7 +911,16 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                       🔒 Sans engagement • Accompagnement sur-mesure par Raphaël et Maxence, à Lyon
                     </p>
                   </div>
-                </form>
+
+                    <button
+                      type="button"
+                      onClick={() => setEtape(totalArticles > 0 ? 2 : 1)}
+                      className="mx-auto flex items-center gap-1.5 text-xs font-semibold text-[#063B39]/55 hover:text-[#063B39]"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" /> Retour
+                    </button>
+                  </form>
+                )}
               </div>
             )}
           </motion.div>

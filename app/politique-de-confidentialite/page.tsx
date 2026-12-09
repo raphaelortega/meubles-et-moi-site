@@ -38,7 +38,7 @@ export default function PolitiqueConfidentialitePage() {
       <SectionLegale titre="1. Le formulaire d’estimation">
         <p>Quand vous demandez une estimation, nous recevons :</p>
         <ul className="list-disc pl-5 space-y-1">
-          <li>votre projet : type de bien, surface, équipements déjà présents, ambiance souhaitée ;</li>
+          <li>votre projet : type de bien, surface, équipements déjà présents, ambiance souhaitée, liste des meubles souhaités et leurs options ;</li>
           <li>vos coordonnées : prénom, téléphone et e-mail (obligatoires), quartier ou ville ;</li>
           <li>la réponse facultative à « Comment nous avez-vous connus ? » ;</li>
           <li>
@@ -82,6 +82,11 @@ export default function PolitiqueConfidentialitePage() {
           La première provenance est conservée 90 jours, celle de la visite en cours jusqu’à la fermeture de l’onglet. Ces
           informations ne quittent votre navigateur que si vous envoyez une demande d’estimation : elles sont alors jointes
           à votre demande. Elles ne servent pas à la publicité.
+        </p>
+        <p>
+          La liste de meubles que vous composez dans « Estimer mon projet » est aussi gardée dans votre navigateur, pour
+          ne pas la perdre si vous fermez la fenêtre. Elle n’est envoyée qu’avec votre demande, et elle est effacée de
+          votre navigateur une fois la demande envoyée.
         </p>
       </SectionLegale>
 

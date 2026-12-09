@@ -1,0 +1,474 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info,
+  Utensils, GlassWater, Shirt, BedDouble, Fan, Heater, SprayCan, Package, Wrench, Wind, ShieldAlert, Sparkles,
+} from 'lucide-react';
+import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
+import { ArticleProjet, planLogement, pieceParDefaut } from '@/lib/plan3d';
+import { aUnDessin } from '@/lib/modeles3d';
+import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPlan, ajouterMinimumLegal } from '@/lib/projet';
+import { Plan3D, Vignette } from './Plan3D';
+
+const ICONES: Record<string, React.ElementType> = {
+  vaisselle: Utensils, couverts: Utensils, ustensiles: Utensils, 'verres-tasses': GlassWater,
+  'linge-cuisine': Shirt, 'linge-toilette': Shirt, 'oreillers-couettes': BedDouble, ventilateur: Fan,
+  'chauffage-appoint': Heater, 'kit-entretien': SprayCan, aspirateur: Wind, 'fer-repasser': Shirt,
+  'seche-cheveux': Wind, 'detecteur-fumee': ShieldAlert, 'boite-outils': Wrench,
+};
+
+const IconeMeuble: React.FC<{ id: string; options: Record<string, string>; className: string }> = ({ id, options, className }) => {
+  if (aUnDessin(id)) return <Vignette meubleId={id} options={options} className={className} />;
+  const Icone = ICONES[id] ?? Package;
+  return (
+    <span className={`${className} flex items-center justify-center`}>
+      <Icone className="w-7 h-7 text-[#063B39]/55" strokeWidth={1.5} />
+    </span>
+  );
+};
+
+interface Brouillon {
+  uid: string | null;
+  meubleId: string;
+  options: Record<string, string>;
+  quantite: number;
+  piece: string | null;
+  precisions: string;
+}
+
+interface ComposerProjetProps {
+  typeLogement: string;
+  articles: ArticleProjet[];
+  onChange: (articles: ArticleProjet[]) => void;
+}
+
+export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange }) => {
+  const pieces = useMemo(() => planLogement(typeLogement), [typeLogement]);
+  const [onglet, setOnglet] = useState<'catalogue' | 'liste'>('catalogue');
+  const [zone, setZone] = useState<ZoneId>('salon');
+  const [brouillon, setBrouillon] = useState<Brouillon | null>(null);
+  const [recents, setRecents] = useState<string[]>([]);
+  const [surbrillance, setSurbrillance] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const minuteur = useRef<ReturnType<typeof setTimeout>>();
+
+  // un changement de type de logement replace les meubles dans les pièces qui existent
+  useEffect(() => {
+    const adaptes = adapterAuPlan(articles, pieces);
+    if (adaptes !== articles) onChange(adaptes);
+  }, [pieces, articles, onChange]);
+
+  const signaler = (uids: string[], texte?: string) => {
+    setRecents(uids);
+    if (texte) setMessage(texte);
+    clearTimeout(minuteur.current);
+    minuteur.current = setTimeout(() => {
+      setRecents([]);
+      setMessage(null);
+    }, 2200);
+  };
+  useEffect(() => () => clearTimeout(minuteur.current), []);
+
+  const total = nombreArticles(articles);
+  const compte = (id: string) => articles.filter((a) => a.meubleId === id).reduce((n, a) => n + a.quantite, 0);
+
+  const ouvrirNouveau = (meubleId: string) => {
+    const m = MEUBLE_PAR_ID[meubleId];
+    setBrouillon({ uid: null, meubleId, options: optionsParDefaut(m), quantite: m.quantiteDefaut ?? 1, piece: pieceParDefaut(m.zone, pieces), precisions: '' });
+  };
+
+  const ouvrirExistant = (uid: string) => {
+    const a = articles.find((k) => k.uid === uid);
+    if (a) setBrouillon({ ...a, options: { ...a.options } });
+  };
+
+  const valider = () => {
+    if (!brouillon) return;
+    const { uid, ...reste } = brouillon;
+    if (uid) {
+      onChange(articles.map((a) => (a.uid === uid ? { ...a, ...reste } : a)));
+      signaler([uid]);
+    } else {
+      const nouveau: ArticleProjet = { uid: nouvelUid(), ...reste };
+      onChange([...articles, nouveau]);
+      signaler([nouveau.uid], `${MEUBLE_PAR_ID[nouveau.meubleId].nom} ajouté${nouveau.quantite > 1 ? ` (×${nouveau.quantite})` : ''}`);
+    }
+    setBrouillon(null);
+  };
+
+  const retirer = (uid: string) => {
+    onChange(articles.filter((a) => a.uid !== uid));
+    setBrouillon(null);
+  };
+
+  const changerQuantite = (uid: string, delta: number) => {
+    onChange(articles.map((a) => (a.uid === uid ? { ...a, quantite: Math.max(1, Math.min(20, a.quantite + delta)) } : a)));
+  };
+
+  const minimumLegal = () => {
+    const { articles: liste, ajoutes } = ajouterMinimumLegal(articles, pieces);
+    onChange(liste);
+    signaler(ajoutes, ajoutes.length ? `${ajoutes.length} élément${ajoutes.length > 1 ? 's' : ''} ajouté${ajoutes.length > 1 ? 's' : ''}` : 'Tout y est déjà');
+  };
+
+  const meublesZone = MEUBLES.filter((m) => m.zone === zone);
+  const nomPiece = (id: string | null) => (id ? pieces.find((p) => p.id === id)?.nom ?? '' : 'Linge & maison');
+
+  return (
+    <div className="relative flex flex-col lg:flex-row h-full min-h-0 min-w-0 overflow-hidden bg-white">
+      {/* Plan 3D */}
+      <div className="relative shrink-0 h-[34vh] sm:h-[38vh] lg:h-auto lg:w-[56%] bg-gradient-to-b from-[#F3EEE6] to-[#FAF8F5] border-b lg:border-b-0 lg:border-r border-stone-200/80">
+        <Plan3D
+          pieces={pieces}
+          articles={articles}
+          recents={recents}
+          surbrillance={surbrillance}
+          onSelect={ouvrirExistant}
+          className="absolute inset-0 w-full h-full p-2 sm:p-4"
+        />
+        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 pointer-events-none">
+          <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide text-[#063B39] border border-black/5">
+            Illustration de votre aménagement
+          </span>
+          <span className="px-2.5 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold">
+            {total} article{total > 1 ? 's' : ''}
+          </span>
+        </div>
+        <AnimatePresence>
+          {message && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#063B39] text-white text-xs font-bold shadow-lg pointer-events-none whitespace-nowrap"
+              role="status"
+            >
+              {message}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <p className="hidden lg:block absolute bottom-3 left-4 right-4 text-[11px] text-[#063B39]/55 leading-snug pointer-events-none">
+          Dessin indicatif. Vos meubles sont ensuite chinés en seconde main au plus près de vos choix : ils seront forcément un peu différents.
+          Cliquez sur un meuble pour le modifier.
+        </p>
+      </div>
+
+      {/* Catalogue et liste */}
+      <div className="flex-1 min-h-0 min-w-0 flex flex-col">
+        <div className="shrink-0 px-4 sm:px-5 pt-3 flex items-center gap-1.5 border-b border-stone-200/80">
+          {(
+            [
+              ['catalogue', 'Ajouter des meubles', LayoutGrid],
+              ['liste', `Ma liste (${total})`, ListChecks],
+            ] as const
+          ).map(([id, label, Icone]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setOnglet(id)}
+              className={`relative px-3 py-2.5 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors ${onglet === id ? 'text-[#063B39]' : 'text-[#063B39]/50 hover:text-[#063B39]/80'}`}
+              aria-pressed={onglet === id}
+            >
+              <Icone className="w-4 h-4" />
+              {label}
+              {onglet === id && <span className="absolute left-2 right-2 -bottom-px h-0.5 rounded-full bg-[#C55D45]" />}
+            </button>
+          ))}
+        </div>
+
+        {onglet === 'catalogue' ? (
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col">
+            <div className="shrink-0 px-4 sm:px-5 py-3 space-y-3">
+              <button
+                type="button"
+                onClick={minimumLegal}
+                className="w-full text-left p-3 rounded-2xl border border-[#C55D45]/25 bg-[#C55D45]/[0.06] hover:bg-[#C55D45]/10 transition-colors flex items-start gap-3"
+              >
+                <span className="w-8 h-8 shrink-0 rounded-full bg-[#C55D45] text-white flex items-center justify-center">
+                  <Wand2 className="w-4 h-4" />
+                </span>
+                <span>
+                  <span className="block text-xs sm:text-sm font-bold text-[#063B39]">Ajouter la liste minimale pour louer meublé</span>
+                  <span className="block text-[11px] text-[#063B39]/65 leading-snug">Les éléments exigés par le décret n° 2015-981, pour chaque chambre. Vous ajustez ensuite.</span>
+                </span>
+              </button>
+              <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {ZONES.map((z) => (
+                  <button
+                    key={z.id}
+                    type="button"
+                    onClick={() => setZone(z.id)}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${zone === z.id ? 'bg-[#063B39] text-white border-[#063B39]' : 'bg-white text-[#063B39]/75 border-stone-200 hover:border-[#063B39]/40'}`}
+                  >
+                    {z.nom}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 pb-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {meublesZone.map((m) => {
+                  const n = compte(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => ouvrirNouveau(m.id)}
+                      className="group relative text-left p-2.5 rounded-2xl border border-stone-200/80 bg-[#FAF8F5] hover:border-[#C55D45]/50 hover:bg-white transition-colors"
+                    >
+                      {n > 0 && (
+                        <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#063B39] text-white text-[11px] font-bold flex items-center justify-center">
+                          {n}
+                        </span>
+                      )}
+                      <IconeMeuble id={m.id} options={optionsParDefaut(m)} className="w-full h-16 sm:h-20" />
+                      <span className="mt-1.5 block text-xs font-bold text-[#063B39] leading-tight min-h-[2rem]">{m.nom}</span>
+                      <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#C55D45]">
+                        <Plus className="w-3.5 h-3.5" /> Ajouter
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4">
+            {articles.length === 0 ? (
+              <div className="text-center py-10 px-4">
+                <p className="text-sm font-bold text-[#063B39]">Votre liste est vide</p>
+                <p className="mt-1 text-xs text-[#063B39]/65 leading-relaxed">
+                  Ajoutez des meubles depuis le catalogue, ou partez de la liste minimale pour louer meublé.
+                </p>
+                <button type="button" onClick={() => setOnglet('catalogue')} className="mt-4 px-4 py-2 rounded-full bg-[#063B39] text-white text-xs font-bold">
+                  Voir le catalogue
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {[...pieces.map((p) => p.id as string | null), null].map((pid) => {
+                  const ici = articles.filter((a) => a.piece === pid);
+                  if (ici.length === 0) return null;
+                  return (
+                    <div key={pid ?? 'maison'}>
+                      <p className="text-[11px] uppercase font-extrabold tracking-wider text-[#063B39]/50 mb-2">{nomPiece(pid)}</p>
+                      <ul className="space-y-2">
+                        {ici.map((a) => {
+                          const m = MEUBLE_PAR_ID[a.meubleId];
+                          return (
+                            <li
+                              key={a.uid}
+                              onMouseEnter={() => setSurbrillance(a.uid)}
+                              onMouseLeave={() => setSurbrillance(null)}
+                              className="flex items-center gap-3 p-2 rounded-2xl border border-stone-200/80 bg-white"
+                            >
+                              <IconeMeuble id={a.meubleId} options={a.options} className="w-12 h-12 shrink-0 rounded-xl bg-[#FAF8F5]" />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs sm:text-sm font-bold text-[#063B39] leading-tight">{m?.nom}</p>
+                                <p className="text-[11px] text-[#063B39]/60 leading-snug line-clamp-2">{resumeOptions(a)}</p>
+                                {a.precisions.trim() && <p className="text-[11px] text-[#C55D45] leading-snug line-clamp-1">« {a.precisions.trim()} »</p>}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button type="button" onClick={() => changerQuantite(a.uid, -1)} disabled={a.quantite <= 1} aria-label={`Retirer un ${m?.nom}`} className="w-7 h-7 rounded-full border border-stone-200 flex items-center justify-center text-[#063B39] disabled:opacity-30">
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="w-6 text-center text-xs font-bold text-[#063B39] tabular-nums">{a.quantite}</span>
+                                <button type="button" onClick={() => changerQuantite(a.uid, 1)} aria-label={`Ajouter un ${m?.nom}`} className="w-7 h-7 rounded-full border border-stone-200 flex items-center justify-center text-[#063B39]">
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                                <button type="button" onClick={() => ouvrirExistant(a.uid)} aria-label={`Modifier ${m?.nom}`} className="ml-1 w-7 h-7 rounded-full flex items-center justify-center text-[#063B39]/60 hover:text-[#063B39] hover:bg-[#FAF8F5]">
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button type="button" onClick={() => retirer(a.uid)} aria-label={`Supprimer ${m?.nom}`} className="w-7 h-7 rounded-full flex items-center justify-center text-[#063B39]/50 hover:text-red-600 hover:bg-red-50">
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })}
+                <button type="button" onClick={() => onChange([])} className="text-xs font-semibold text-[#063B39]/50 hover:text-red-600 underline underline-offset-4">
+                  Vider la liste
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        <p className="lg:hidden shrink-0 px-4 py-2 text-[10px] text-[#063B39]/55 leading-snug border-t border-stone-200/80 flex gap-1.5">
+          <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
+          Dessin indicatif : vos meubles sont chinés au plus près de vos choix et seront un peu différents. Touchez un meuble pour le modifier.
+        </p>
+      </div>
+
+      {/* Fiche d'un meuble : options */}
+      <AnimatePresence>
+        {brouillon && (
+          <FicheMeuble
+            brouillon={brouillon}
+            pieces={pieces.map((p) => ({ id: p.id, nom: p.nom }))}
+            onChange={setBrouillon}
+            onValider={valider}
+            onRetirer={brouillon.uid ? () => retirer(brouillon.uid!) : undefined}
+            onFermer={() => setBrouillon(null)}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+
+function ChoixOption({ option, valeur, onChoisir }: { option: OptionMeuble; valeur: string; onChoisir: (v: string) => void }) {
+  if (option.type === 'couleur') {
+    return (
+      <div>
+        <p className="text-xs font-bold text-[#063B39] mb-2">
+          {option.label} : <span className="font-semibold text-[#C55D45]">{valeur}</span>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {option.valeurs.map((v) => (
+            <button
+              key={v}
+              type="button"
+              title={v}
+              aria-label={v}
+              aria-pressed={v === valeur}
+              onClick={() => onChoisir(v)}
+              className={`w-8 h-8 rounded-full border transition-all ${v === valeur ? 'ring-2 ring-offset-2 ring-[#C55D45] border-transparent' : 'border-black/10 hover:scale-110'}`}
+              style={{ backgroundColor: TEINTES[v] ?? '#ddd' }}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <p className="text-xs font-bold text-[#063B39] mb-2">{option.label}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {option.valeurs.map((v) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={v === valeur}
+            onClick={() => onChoisir(v)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${v === valeur ? 'bg-[#063B39] text-white border-[#063B39]' : 'bg-white text-[#063B39]/80 border-stone-200 hover:border-[#063B39]/40'}`}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface FicheProps {
+  brouillon: Brouillon;
+  pieces: { id: string; nom: string }[];
+  onChange: (b: Brouillon) => void;
+  onValider: () => void;
+  onRetirer?: () => void;
+  onFermer: () => void;
+}
+
+function FicheMeuble({ brouillon, pieces, onChange, onValider, onRetirer, onFermer }: FicheProps) {
+  const m = MEUBLE_PAR_ID[brouillon.meubleId];
+  const maj = (p: Partial<Brouillon>) => onChange({ ...brouillon, ...p });
+  return (
+    <motion.div
+      className="absolute inset-0 z-30 flex items-end sm:items-stretch justify-end bg-[#063B39]/25"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onFermer}
+    >
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={m.nom}
+        onClick={(e) => e.stopPropagation()}
+        initial={{ x: 40, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 40, opacity: 0 }}
+        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full sm:max-w-md h-[88%] sm:h-full bg-white rounded-t-3xl sm:rounded-none sm:rounded-l-3xl shadow-2xl flex flex-col"
+      >
+        <div className="shrink-0 flex items-center justify-between px-5 pt-4 pb-2">
+          <h3 className="font-display text-lg sm:text-xl font-extrabold text-[#063B39]">{m.nom}</h3>
+          <button type="button" onClick={onFermer} aria-label="Fermer" className="w-9 h-9 rounded-full flex items-center justify-center text-[#063B39]/60 hover:bg-[#FAF8F5] hover:text-[#063B39]">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-4 space-y-5">
+          <div className="rounded-2xl bg-[#FAF8F5] border border-stone-200/70 p-3">
+            <IconeMeuble id={m.id} options={brouillon.options} className="w-full h-32 sm:h-40" />
+          </div>
+          {m.aide && <p className="text-xs text-[#063B39]/65 leading-relaxed">{m.aide}</p>}
+          {m.options.map((o) => (
+            <ChoixOption key={o.id} option={o} valeur={brouillon.options[o.id] ?? o.defaut} onChoisir={(v) => maj({ options: { ...brouillon.options, [o.id]: v } })} />
+          ))}
+          <div className="grid grid-cols-2 gap-3">
+            {brouillon.piece !== null && pieces.length > 1 && (
+              <label className="block">
+                <span className="block text-xs font-bold text-[#063B39] mb-2">Pièce</span>
+                <select
+                  value={brouillon.piece ?? ''}
+                  onChange={(e) => maj({ piece: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-[#063B39] focus:border-[#C55D45] outline-none"
+                >
+                  {pieces.map((p) => (
+                    <option key={p.id} value={p.id}>{p.nom}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div>
+              <span className="block text-xs font-bold text-[#063B39] mb-2">Quantité</span>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => maj({ quantite: Math.max(1, brouillon.quantite - 1) })} disabled={brouillon.quantite <= 1} aria-label="Moins" className="w-9 h-9 rounded-full border border-stone-200 flex items-center justify-center text-[#063B39] disabled:opacity-30">
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span className="w-8 text-center text-sm font-bold text-[#063B39] tabular-nums" aria-live="polite">{brouillon.quantite}</span>
+                <button type="button" onClick={() => maj({ quantite: Math.min(20, brouillon.quantite + 1) })} aria-label="Plus" className="w-9 h-9 rounded-full border border-stone-200 flex items-center justify-center text-[#063B39]">
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+          <label className="block">
+            <span className="block text-xs font-bold text-[#063B39] mb-2">
+              Précisions <span className="font-normal text-[#063B39]/50">(facultatif)</span>
+            </span>
+            <textarea
+              rows={2}
+              value={brouillon.precisions}
+              onChange={(e) => maj({ precisions: e.target.value })}
+              placeholder="Ex : 2,20 m maximum, un style vu en photo, une contrainte d'accès…"
+              className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-[#FAF8F5] text-xs text-[#063B39] placeholder-[#063B39]/40 focus:border-[#C55D45] focus:bg-white outline-none resize-none"
+            />
+          </label>
+          <p className="text-[11px] text-[#063B39]/55 leading-relaxed flex gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 shrink-0 mt-px text-[#C55D45]" />
+            Ce sont vos préférences : nous chinons en seconde main la pièce la plus proche possible de ces choix.
+          </p>
+        </div>
+        <div className="shrink-0 px-5 py-3 border-t border-stone-200/80 flex items-center gap-2">
+          {onRetirer && (
+            <button type="button" onClick={onRetirer} className="px-4 py-3 rounded-full text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-1.5">
+              <Trash2 className="w-4 h-4" /> Retirer
+            </button>
+          )}
+          <button type="button" onClick={onValider} className="flex-1 py-3 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors">
+            {brouillon.uid ? 'Enregistrer' : (<><Plus className="w-4 h-4" /> Ajouter à mon projet</>)}
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

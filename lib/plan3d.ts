@@ -1,0 +1,622 @@
+// Plan 3D de l'appartement : pièces selon le type de logement, puis placement automatique
+// des meubles choisis dans le configurateur (components/composer/).
+// L'aménagement est une illustration : il ne montre pas les meubles réels qui seront chinés.
+import { Prim, box, cyl, vitre, poser, Rotation, proj } from './iso3d';
+import { modele, Modele } from './modeles3d';
+import { MEUBLE_PAR_ID, ZoneId, teinte } from '@/data/catalogue';
+
+export interface ArticleProjet {
+  uid: string;
+  meubleId: string;
+  /** Pièce du plan (null : linge et objets non représentés) */
+  piece: string | null;
+  options: Record<string, string>;
+  quantite: number;
+  precisions: string;
+}
+
+export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree';
+interface Fenetre { mur: 'nord' | 'ouest'; centre: number; largeur: number }
+export interface Piece3D { id: string; type: TypePiece; nom: string; x: number; y: number; w: number; d: number; fenetres: Fenetre[] }
+
+// ---------------------------------------------------------------------------
+// Plans types
+// ---------------------------------------------------------------------------
+
+const P = (id: string, type: TypePiece, nom: string, x: number, y: number, w: number, d: number, fenetres: Fenetre[] = []): Piece3D => ({ id, type, nom, x, y, w, d, fenetres });
+
+export function planLogement(typeLogement: string): Piece3D[] {
+  if (typeLogement === 'Studio' || typeLogement === 'Studio / T1') {
+    return [
+      P('piece-principale', 'studio', 'Pièce principale', 0, 0, 6.2, 5, [{ mur: 'nord', centre: 2.45, largeur: 1.2 }, { mur: 'ouest', centre: 3.6, largeur: 1.2 }]),
+      P('sdb', 'sdb', 'Salle de bains', 6.2, 0, 2.4, 2.6),
+      P('entree', 'entree', 'Entrée', 6.2, 2.6, 2.4, 2.4),
+    ];
+  }
+  if (typeLogement === 'T1 bis / petit T2' || typeLogement === 'T2') {
+    return [
+      P('sejour', 'sejour', 'Séjour', 0, 0, 6, 4.6, [{ mur: 'nord', centre: 4.4, largeur: 1.4 }]),
+      P('cuisine', 'cuisine', 'Cuisine', 0, 4.6, 3.2, 2.6, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]),
+      P('entree', 'entree', 'Entrée', 3.2, 4.6, 2.8, 2.6),
+      P('chambre-1', 'chambre', 'Chambre', 6, 0, 3.8, 4, [{ mur: 'nord', centre: 2.4, largeur: 1.2 }]),
+      P('sdb', 'sdb', 'Salle de bains', 6, 4, 3.8, 3.2),
+    ];
+  }
+  if (typeLogement === 'T2 bis / T3' || typeLogement === 'T3 / T3 bis') {
+    return [
+      P('sejour', 'sejour', 'Séjour', 0, 0, 6, 4.6, [{ mur: 'nord', centre: 4.4, largeur: 1.4 }]),
+      P('cuisine', 'cuisine', 'Cuisine', 0, 4.6, 3.2, 2.8, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]),
+      P('entree', 'entree', 'Entrée', 3.2, 4.6, 2.8, 2.8),
+      P('chambre-1', 'chambre', 'Chambre 1', 6, 0, 3.8, 3.8, [{ mur: 'nord', centre: 2.4, largeur: 1.2 }]),
+      P('chambre-2', 'chambre', 'Chambre 2', 6, 3.8, 3.8, 3.6),
+      P('sdb', 'sdb', 'Salle de bains', 9.8, 0, 2.6, 3.2),
+    ];
+  }
+  const t4 = [
+    P('sejour', 'sejour', 'Séjour', 0, 0, 6.4, 4.8, [{ mur: 'nord', centre: 4.6, largeur: 1.5 }]),
+    P('cuisine', 'cuisine', 'Cuisine', 0, 4.8, 3.2, 2.8, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]),
+    P('entree', 'entree', 'Entrée', 3.2, 4.8, 3.2, 2.8),
+    P('chambre-1', 'chambre', 'Chambre 1', 6.4, 0, 3.6, 3.8, [{ mur: 'nord', centre: 2.3, largeur: 1.1 }]),
+    P('chambre-2', 'chambre', 'Chambre 2', 6.4, 3.8, 3.6, 3.8),
+    P('chambre-3', 'chambre', 'Chambre 3', 10, 0, 3.4, 3.8, [{ mur: 'nord', centre: 2.2, largeur: 1.1 }]),
+    P('sdb', 'sdb', 'Salle de bains', 10, 3.8, 3.4, 2.6),
+  ];
+  if (typeLogement === 'T4 bis / T5') t4.push(P('chambre-4', 'chambre', 'Chambre 4', 6.4, 7.6, 3.6, 3.2));
+  return t4;
+}
+
+/** Pièce proposée par défaut pour un meuble selon sa zone du catalogue */
+export function pieceParDefaut(zone: ZoneId, pieces: Piece3D[]): string | null {
+  const existe = (id: string) => pieces.some((p) => p.id === id);
+  const principale = existe('sejour') ? 'sejour' : 'piece-principale';
+  switch (zone) {
+    case 'salon':
+    case 'repas':
+    case 'bureau':
+      return principale;
+    case 'cuisine':
+      return existe('cuisine') ? 'cuisine' : principale;
+    case 'chambre':
+      return existe('chambre-1') ? 'chambre-1' : principale;
+    case 'sdb':
+      return 'sdb';
+    case 'entree':
+      return existe('entree') ? 'entree' : principale;
+    default:
+      return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Placement dans une pièce
+// ---------------------------------------------------------------------------
+
+const M = 0.06; // espace laissé le long des murs
+const MUR = '#EFEAE2';
+const CLOISON = '#E6DFD4';
+const PARQUET = '#DDC29C';
+const CARRELAGE = '#E5E2DC';
+const BOIS_PLAN = '#BFA27E';
+const ELEMENT_CUISINE = '#F4F2EC';
+const HAUTEUR_MUR = 2.6;
+
+interface Rect { x0: number; y0: number; x1: number; y1: number; h: number }
+interface Place { article: ArticleProjet; m: Modele; rot: Rotation; x: number; y: number; z: number; fw: number; fd: number; occupes: number }
+interface Pose { rot: Rotation; x: number; y: number }
+interface Instance { article: ArticleProjet; m: Modele }
+
+const emprise = (m: Modele, rot: Rotation) => (rot === 90 || rot === 270 ? { fw: m.d, fd: m.w } : { fw: m.w, fd: m.d });
+
+class Salle {
+  occ: Rect[] = [];
+  muraux: { mur: 'nord' | 'ouest'; a0: number; a1: number; z0: number; z1: number }[] = [];
+  places: Place[] = [];
+  prims: Prim[] = [];
+  nonDessines: string[] = [];
+
+  constructor(public p: Piece3D) {
+    for (const f of p.fenetres) this.muraux.push({ mur: f.mur, a0: f.centre - f.largeur / 2 - 0.05, a1: f.centre + f.largeur / 2 + 0.05, z0: 0.88, z1: 2.25 });
+  }
+
+  get murNord() { return this.p.y === 0; }
+  get murOuest() { return this.p.x === 0; }
+
+  libre(r: Rect): boolean {
+    const { w, d } = this.p;
+    if (r.x0 < M - 0.001 || r.y0 < M - 0.001 || r.x1 > w - M + 0.001 || r.y1 > d - M + 0.001) return false;
+    for (const o of this.occ) if (r.x0 < o.x1 - 0.001 && r.x1 > o.x0 + 0.001 && r.y0 < o.y1 - 0.001 && r.y1 > o.y0 + 0.001) return false;
+    if (r.h > 0.88) {
+      // un meuble haut ne se met pas devant une fenêtre
+      for (const f of this.p.fenetres) {
+        const a0 = f.centre - f.largeur / 2;
+        const a1 = f.centre + f.largeur / 2;
+        if (f.mur === 'nord' && r.y0 < 0.5 && r.x0 < a1 && r.x1 > a0) return false;
+        if (f.mur === 'ouest' && r.x0 < 0.5 && r.y0 < a1 && r.y1 > a0) return false;
+      }
+    }
+    return true;
+  }
+
+  rect(m: Modele, pose: Pose): Rect {
+    const { fw, fd } = emprise(m, pose.rot);
+    return { x0: pose.x, y0: pose.y, x1: pose.x + fw, y1: pose.y + fd, h: m.h };
+  }
+
+  placer(a: ArticleProjet, m: Modele, pose: Pose, z = 0, occuper = true): Place {
+    const { fw, fd } = emprise(m, pose.rot);
+    this.prims.push(...poser(m.prims, m.w, m.d, pose.rot, pose.x, pose.y, z, a.uid));
+    if (occuper) this.occ.push({ x0: pose.x, y0: pose.y, x1: pose.x + fw, y1: pose.y + fd, h: z + m.h });
+    const pl: Place = { article: a, m, rot: pose.rot, x: pose.x, y: pose.y, z, fw, fd, occupes: 0 };
+    this.places.push(pl);
+    return pl;
+  }
+
+  essayer(a: ArticleProjet, m: Modele, poses: Pose[]): Place | null {
+    for (const pose of poses) if (this.libre(this.rect(m, pose))) return this.placer(a, m, pose);
+    return null;
+  }
+
+  // --- positions types ---
+  nord(m: Modele, cx: number): Pose { const { fw } = emprise(m, 0); return { rot: 0, x: cx - fw / 2, y: M }; }
+  ouest(m: Modele, cy: number): Pose { const { fd } = emprise(m, 90); return { rot: 90, x: M, y: cy - fd / 2 }; }
+  est(m: Modele, cy: number): Pose { const { fw, fd } = emprise(m, 270); return { rot: 270, x: this.p.w - fw - M, y: cy - fd / 2 }; }
+  sud(m: Modele, cx: number): Pose { const { fw, fd } = emprise(m, 180); return { rot: 180, x: cx - fw / 2, y: this.p.d - fd - M }; }
+  centre(m: Modele, cx: number, cy: number, rot: Rotation): Pose { const { fw, fd } = emprise(m, rot); return { rot, x: cx - fw / 2, y: cy - fd / 2 }; }
+
+  /** Le long des murs : nord, ouest, est, puis sud */
+  contreUnMur(a: ArticleProjet, m: Modele): Place | null {
+    const { w, d } = this.p;
+    const poses: Pose[] = [];
+    for (let t = 0; t <= w; t += 0.1) poses.push({ ...this.nord(m, 0), x: M + t });
+    for (let t = 0; t <= d; t += 0.1) poses.push({ ...this.ouest(m, 0), y: M + t });
+    for (let t = 0; t <= d; t += 0.1) poses.push({ ...this.est(m, 0), y: M + t });
+    for (let t = 0; t <= w; t += 0.1) poses.push({ ...this.sud(m, 0), x: M + t });
+    return this.essayer(a, m, poses);
+  }
+
+  auSol(a: ArticleProjet, m: Modele): Place | null {
+    const { w, d } = this.p;
+    const coins: Pose[] = [
+      { rot: 0, x: M, y: M },
+      { rot: 270, x: w - emprise(m, 270).fw - M, y: M },
+      { rot: 90, x: M, y: d - emprise(m, 90).fd - M },
+      { rot: 180, x: w - m.w - M, y: d - m.d - M },
+    ];
+    const p = this.essayer(a, m, coins) ?? this.contreUnMur(a, m);
+    if (p) return p;
+    const grille: Pose[] = [];
+    for (let y = M; y < d; y += 0.2) for (let x = M; x < w; x += 0.2) grille.push({ rot: 0, x, y });
+    return this.essayer(a, m, grille);
+  }
+
+  /** Objet fixé au mur, en hauteur : seulement sur les murs extérieurs (les cloisons du plan sont basses) */
+  auMur(a: ArticleProjet, m: Modele): Place | null {
+    const z = m.z ?? 1.2;
+    const murs: ('nord' | 'ouest')[] = [];
+    if (this.murNord) murs.push('nord');
+    if (this.murOuest) murs.push('ouest');
+    for (const mur of murs) {
+      const L = mur === 'nord' ? this.p.w : this.p.d;
+      const positions: number[] = [];
+      for (let k = 0; k <= L * 10; k++) {
+        const t = L / 2 + (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * 0.1 - m.w / 2;
+        if (t >= M && t + m.w <= L - M) positions.push(t);
+      }
+      for (const a0 of positions) {
+        const a1 = a0 + m.w;
+        const z1 = z + m.h;
+        if (this.muraux.some((o) => o.mur === mur && a0 < o.a1 && a1 > o.a0 && z < o.z1 && z1 > o.z0)) continue;
+        // pas derrière un meuble plus haut que la fixation
+        const gene = this.occ.some((o) =>
+          mur === 'nord' ? o.y0 < 0.7 && a0 < o.x1 && a1 > o.x0 && o.h > z - 0.05 : o.x0 < 0.7 && a0 < o.y1 && a1 > o.y0 && o.h > z - 0.05,
+        );
+        if (gene) continue;
+        this.muraux.push({ mur, a0, a1, z0: z, z1 });
+        const pose: Pose = mur === 'nord' ? { rot: 0, x: a0, y: 0.005 } : { rot: 90, x: 0.005, y: a0 };
+        return this.placer(a, m, pose, z, false);
+      }
+    }
+    return null;
+  }
+
+  /** Objet posé sur un autre meuble (lampe sur un chevet, télévision sur le meuble TV…) */
+  surUnMeuble(a: ArticleProjet, m: Modele, hotes: string[]): boolean {
+    const candidats = this.places
+      .filter((h) => h.m.dessus !== undefined && (hotes.length === 0 || hotes.includes(h.article.meubleId)))
+      .sort((h1, h2) => (hotes.length ? hotes.indexOf(h1.article.meubleId) - hotes.indexOf(h2.article.meubleId) : 0));
+    for (const h of candidats) {
+      const pas = m.w + 0.06;
+      const places = Math.floor((h.m.w - 0.04) / pas);
+      if (places < 1 || h.occupes >= places || m.d > h.m.d + 0.06) continue;
+      const lx = places === 1 ? (h.m.w - m.w) / 2 : 0.05 + h.occupes * pas;
+      const ly = Math.max(0, (h.m.d - m.d) / 2);
+      h.occupes++;
+      const local = poser(m.prims, m.w, m.d, 0, lx, ly, h.m.dessus ?? 0);
+      this.prims.push(...poser(local, h.m.w, h.m.d, h.rot, h.x, h.y, h.z, a.uid));
+      return true;
+    }
+    return false;
+  }
+
+  auPlafond(a: ArticleProjet, m: Modele, cx: number, cy: number) {
+    this.prims.push(...poser(m.prims, m.w, m.d, 0, cx, cy, m.z ?? 1.8, a.uid));
+  }
+
+  trouver(id: string): Place | undefined {
+    return this.places.find((p) => p.article.meubleId === id);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Éléments fixes : cuisine, salle de bains
+// ---------------------------------------------------------------------------
+
+const CUISINE_PLAN = ['plaques', 'four', 'micro-ondes', 'hotte', 'lave-vaisselle', 'cafetiere', 'bouilloire', 'grille-pain', 'petit-electro'];
+
+function construireCuisine(s: Salle, instances: Instance[], x0: number, longueur: number, murExterieur: boolean, fenetres: [number, number][] = []): Set<Instance> {
+  const faits = new Set<Instance>();
+  const prendre = (id: string, filtre: (i: Instance) => boolean = () => true) => {
+    const i = instances.find((k) => k.article.meubleId === id && !faits.has(k) && filtre(k));
+    if (i) faits.add(i);
+    return i;
+  };
+  const sousPlan = (i: Instance) => i.article.options.type === 'Table top (sous plan)' || i.article.options.type === 'Table top (tiroirs)';
+  let x = x0;
+  // réfrigérateur en colonne au début du plan
+  const frigo = prendre('refrigerateur', (i) => !sousPlan(i));
+  if (frigo) {
+    s.placer(frigo.article, frigo.m, { rot: 0, x, y: M });
+    x += frigo.m.w + 0.03;
+  }
+  const xs = x;
+  const nCases = Math.max(2, Math.floor((x0 + longueur - xs) / 0.6));
+  const fin = xs + nCases * 0.6;
+  const casesSous: (Instance | undefined)[] = new Array(nCases).fill(undefined);
+  const plaques = prendre('plaques');
+  casesSous[0] = prendre('four', (i) => i.article.options.type === 'Encastrable');
+  const lv = prendre('lave-vaisselle', (i) => i.article.options.taille !== 'Posable (mini)');
+  if (lv && nCases > 2) casesSous[2] = lv;
+  else if (lv) faits.delete(lv);
+  for (const sp of [prendre('refrigerateur', sousPlan), prendre('congelateur', sousPlan)]) {
+    if (!sp) continue;
+    const k = casesSous.findIndex((c, n) => !c && n > 1);
+    if (k >= 0) casesSous[k] = sp;
+    else faits.delete(sp);
+  }
+  for (let k = 0; k < nCases; k++) {
+    const cx = xs + k * 0.6;
+    const sous = casesSous[k];
+    if (sous && (sous.article.meubleId === 'refrigerateur' || sous.article.meubleId === 'congelateur')) {
+      s.prims.push(...poser(sous.m.prims, sous.m.w, sous.m.d, 0, cx + 0.02, M + 0.01, 0, sous.article.uid));
+      continue;
+    }
+    s.prims.push(box(cx, M, 0, 0.6, 0.6, 0.86, ELEMENT_CUISINE));
+    if (sous) s.prims.push(...poser(sous.m.prims, sous.m.w, sous.m.d, 0, cx + 0.02, M + 0.6, 0.04, sous.article.uid));
+    else s.prims.push(box(cx + 0.295, M + 0.6, 0.08, 0.01, 0.003, 0.74, '#D9D5CD'));
+  }
+  s.prims.push(box(xs, M, 0.86, nCases * 0.6, 0.62, 0.04, BOIS_PLAN));
+  s.occ.push({ x0: xs, y0: 0, x1: fin, y1: M + 0.68, h: 0.9 });
+  // évier (2e case)
+  s.prims.push(box(xs + 0.68, M + 0.1, 0.9, 0.44, 0.38, 0.012, '#C7CACD'), box(xs + 0.88, M + 0.02, 0.9, 0.04, 0.06, 0.22, '#9EA2A6'));
+  if (plaques) s.prims.push(...poser(plaques.m.prims, plaques.m.w, plaques.m.d, 0, xs + 0.02, M + 0.06, 0.9, plaques.article.uid));
+  // hotte au-dessus des plaques
+  const hotte = prendre('hotte');
+  if (hotte) s.prims.push(...poser(hotte.m.prims, hotte.m.w, hotte.m.d, 0, xs, 0.005, hotte.m.z ?? 1.6, hotte.article.uid));
+  if (murExterieur) {
+    for (let k = 1; k < nCases; k++) {
+      const a0 = xs + k * 0.6;
+      if (fenetres.some(([f0, f1]) => a0 < f1 && a0 + 0.6 > f0)) continue;
+      s.prims.push(box(a0 + 0.01, 0.005, 1.5, 0.58, 0.33, 0.7, ELEMENT_CUISINE));
+    }
+    s.muraux.push({ mur: 'nord', a0: xs, a1: fin, z0: 1.4, z1: 2.3 });
+  }
+  // petits appareils sur le plan de travail, à partir de la 3e case
+  let px = xs + 1.25;
+  for (const i of instances) {
+    if (faits.has(i) || i.m.placement !== 'plan' || !CUISINE_PLAN.includes(i.article.meubleId)) continue;
+    if (px + i.m.w > fin - 0.02) continue;
+    s.prims.push(...poser(i.m.prims, i.m.w, i.m.d, 0, px, M + 0.08, 0.9, i.article.uid));
+    px += i.m.w + 0.06;
+    faits.add(i);
+  }
+  return faits;
+}
+
+/** Cuisine contre le mur ouest : construite face au nord dans une pièce tournée, puis remise en place */
+function cuisineContreOuest(s: Salle, instances: Instance[]): Set<Instance> {
+  const W = s.p.d;
+  const local = new Salle({ ...s.p, w: s.p.d, d: s.p.w, fenetres: [] });
+  const fenetres = s.p.fenetres.filter((f) => f.mur === 'ouest').map((f): [number, number] => [W - f.centre - f.largeur / 2, W - f.centre + f.largeur / 2]);
+  const faits = construireCuisine(local, instances, M, W - 2 * M, true, fenetres);
+  s.prims.push(...poser(local.prims, local.p.w, local.p.d, 90, 0, 0));
+  for (const o of local.occ) s.occ.push({ x0: o.y0, y0: W - o.x1, x1: o.y1, y1: W - o.x0, h: o.h });
+  return faits;
+}
+
+function construireSdb(s: Salle, instances: Instance[]): Set<Instance> {
+  const faits = new Set<Instance>();
+  const { w, d } = s.p;
+  // douche à l'italienne dans le coin du fond
+  s.prims.push(box(M, M, 0, 0.9, 0.9, 0.04, '#FFFFFF'), vitre(M, M + 0.9, 0.04, 0.9, 0.012, 1.9, '#CFE3EA'), box(M + 0.4, M, 1.95, 0.1, 0.25, 0.03, '#C7CACD'));
+  s.occ.push({ x0: 0, y0: 0, x1: M + 0.92, y1: M + 0.94, h: 2 });
+  // vasque contre le mur du fond
+  const vasque = instances.find((i) => i.article.meubleId === 'meuble-vasque');
+  const vx = Math.min(1.15, w - 0.9);
+  if (vasque) {
+    s.placer(vasque.article, vasque.m, { rot: 0, x: vx, y: M });
+    faits.add(vasque);
+  } else {
+    s.prims.push(cyl(vx + 0.3, M + 0.22, 0, 0.08, 0.78, '#FFFFFF'), box(vx, M, 0.78, 0.6, 0.45, 0.12, '#FFFFFF'), box(vx + 0.28, M, 0.9, 0.04, 0.06, 0.12, '#C7CACD'));
+    s.occ.push({ x0: vx, y0: 0, x1: vx + 0.6, y1: M + 0.5, h: 0.95 });
+  }
+  // WC contre le mur ouest
+  if (d >= 2.2) {
+    const wy = M + 1.15;
+    s.prims.push(box(M, wy, 0, 0.18, 0.42, 0.85, '#FFFFFF'), box(M + 0.18, wy + 0.04, 0, 0.5, 0.34, 0.4, '#FFFFFF'));
+    s.occ.push({ x0: 0, y0: wy, x1: M + 0.75, y1: wy + 0.42, h: 0.85 });
+  }
+  return faits;
+}
+
+// ---------------------------------------------------------------------------
+// Compositions par type de pièce
+// ---------------------------------------------------------------------------
+
+const HOTES: Record<string, string[]> = {
+  television: ['meuble-tv', 'buffet', 'commode', 'console', 'bibliotheque', 'bureau'],
+  'lampe-chevet': ['chevet', 'commode', 'bureau', 'console'],
+  'lampe-bureau': ['bureau', 'console', 'commode', 'caisson'],
+  'lampe-poser': ['console', 'buffet', 'table-appoint', 'meuble-tv', 'commode', 'chevet', 'bureau', 'bibliotheque', 'meuble-chaussures'],
+  'vide-poche': ['console', 'meuble-chaussures', 'buffet', 'commode'],
+};
+
+function chaisesAutour(t: Place, n: number): Pose[] {
+  const cw = 0.44;
+  const cd = 0.46;
+  const rentre = 0.16;
+  const poses: Pose[] = [];
+  const cx = t.x + t.fw / 2;
+  const cy = t.y + t.fd / 2;
+  if (t.article.options.forme === 'Ronde') {
+    const R = t.fw / 2 + cd / 2 - rentre;
+    for (let i = 0; i < n; i++) {
+      const a = (2 * Math.PI * i) / Math.max(n, 2) + (n === 2 ? Math.PI / 2 : 0);
+      const px = cx + R * Math.sin(a);
+      const py = cy - R * Math.cos(a);
+      const deg = ((Math.round((a * 180) / Math.PI / 90) * 90) % 360 + 360) % 360;
+      // face vers la table : au nord → 0 ; à l'est → 270 ; au sud → 180 ; à l'ouest → 90
+      const rot = ({ 0: 0, 90: 270, 180: 180, 270: 90 } as Record<number, Rotation>)[deg];
+      const large = rot === 90 || rot === 270;
+      poses.push({ rot, x: px - (large ? cd : cw) / 2, y: py - (large ? cw : cd) / 2 });
+    }
+    return poses;
+  }
+  const parCote = Math.max(1, Math.floor((t.fw - 0.1) / 0.55));
+  const nord: Pose[] = [];
+  const sud: Pose[] = [];
+  for (let i = 0; i < parCote; i++) {
+    const x = t.x + (t.fw * (i + 0.5)) / parCote - cw / 2;
+    nord.push({ rot: 0, x, y: t.y - cd + rentre });
+    sud.push({ rot: 180, x, y: t.y + t.fd - rentre });
+  }
+  const ordre: Pose[] = [];
+  for (let i = 0; i < parCote; i++) ordre.push(nord[i], sud[i]);
+  ordre.push({ rot: 90, x: t.x - cd + rentre, y: cy - cw / 2 }, { rot: 270, x: t.x + t.fw - rentre, y: cy - cw / 2 });
+  return ordre.slice(0, n);
+}
+
+function composer(s: Salle, instances: Instance[]) {
+  const reste = new Set<Instance>(instances);
+  const prendre = (id: string) => {
+    const i = instances.find((k) => k.article.meubleId === id && reste.has(k));
+    if (i) reste.delete(i);
+    return i;
+  };
+  const { type, w, d } = s.p;
+
+  // cuisine et salle de bains : éléments fixes
+  if (type === 'cuisine') (s.murOuest && !s.murNord ? cuisineContreOuest(s, instances) : construireCuisine(s, instances, M, w - 2 * M, s.murNord)).forEach((i) => reste.delete(i));
+  if (type === 'studio') construireCuisine(s, instances, w - 3.15, 3.05, true).forEach((i) => reste.delete(i));
+  if (type === 'sdb') construireSdb(s, instances).forEach((i) => reste.delete(i));
+
+  // chambre (ou coin nuit du studio)
+  if (type === 'chambre' || type === 'studio') {
+    const lit = prendre('lit');
+    if (lit) {
+      const cy = type === 'studio' ? 1.3 : d / 2;
+      const pl = lit.article.options.type === 'Lit escamotable' ? s.contreUnMur(lit.article, lit.m) : s.essayer(lit.article, lit.m, [s.ouest(lit.m, cy), s.nord(lit.m, w / 2)]);
+      if (!pl) s.nonDessines.push(lit.article.uid);
+      if (pl) {
+        instances.filter((i) => (i.article.meubleId === 'matelas' || i.article.meubleId === 'sommier') && reste.has(i)).forEach((i) => reste.delete(i));
+        const tapisC = prendre('tapis-chambre');
+        if (tapisC) s.placer(tapisC.article, tapisC.m, s.centre(tapisC.m, pl.x + pl.fw * 0.62, pl.y + pl.fd / 2, 90), 0, false);
+        for (const cote of [-1, 1]) {
+          const ch = prendre('chevet');
+          if (!ch) break;
+          const { fw, fd } = emprise(ch.m, pl.rot);
+          const pose: Pose = pl.rot === 90 ? { rot: 90, x: M, y: cote < 0 ? pl.y - fd - 0.04 : pl.y + pl.fd + 0.04 } : { rot: 0, x: cote < 0 ? pl.x - fw - 0.04 : pl.x + pl.fw + 0.04, y: M };
+          if (ch.m.placement === 'mural') {
+            s.placer(ch.article, ch.m, pose, ch.m.z ?? 0.42);
+          } else if (!s.essayer(ch.article, ch.m, [pose])) reste.add(ch);
+        }
+      }
+    }
+  }
+
+  // salon et coin repas
+  if (type === 'sejour' || type === 'studio') {
+    const cySalon = type === 'studio' ? 3.65 : Math.min(1.75, d / 2 - 0.4);
+    const canape = prendre('canape');
+    let xSalon = M + 0.95;
+    if (canape) {
+      const pl = s.essayer(canape.article, canape.m, [s.ouest(canape.m, cySalon)]);
+      if (pl) xSalon = pl.x + pl.fw;
+      else reste.add(canape);
+    }
+    const tapisS = prendre('tapis-salon');
+    if (tapisS) s.placer(tapisS.article, tapisS.m, s.centre(tapisS.m, xSalon + 0.55, cySalon, 90), 0, false);
+    let xTv = xSalon + 1.3;
+    const tb = prendre('table-basse');
+    if (tb) {
+      const { fw } = emprise(tb.m, 90);
+      const pl = s.essayer(tb.article, tb.m, [s.centre(tb.m, xSalon + 0.4 + fw / 2, cySalon, 90)]);
+      if (pl) xTv = pl.x + pl.fw + 0.75;
+      else reste.add(tb);
+      const f = prendre('fauteuil');
+      if (f && pl) {
+        const ok = s.essayer(f.article, f.m, [s.centre(f.m, pl.x + pl.fw / 2, pl.y - f.m.d / 2 - 0.12, 0), s.centre(f.m, pl.x + pl.fw / 2, pl.y + pl.fd + f.m.d / 2 + 0.12, 180)]);
+        if (!ok) reste.add(f);
+      } else if (f) reste.add(f);
+    }
+    const mtv = prendre('meuble-tv');
+    if (mtv) {
+      const { fw } = emprise(mtv.m, 270);
+      if (!s.essayer(mtv.article, mtv.m, [s.centre(mtv.m, xTv + fw / 2, cySalon, 270), s.nord(mtv.m, xSalon + 0.6)])) reste.add(mtv);
+    }
+    const table = prendre('table-manger');
+    if (table) {
+      const cx = type === 'studio' ? 4.55 : (xTv + 0.6 + w) / 2;
+      const cy = type === 'studio' ? 2.45 : d / 2 + 0.35;
+      const pl = s.essayer(table.article, table.m, [s.centre(table.m, cx, cy, 0), s.centre(table.m, cx, cy + 0.4, 0), s.centre(table.m, cx - 0.4, cy, 0)]);
+      if (pl) {
+        const chaises = instances.filter((i) => i.article.meubleId === 'chaise' && reste.has(i));
+        const poses = chaisesAutour(pl, chaises.length);
+        chaises.forEach((c, k) => {
+          if (k < poses.length) {
+            s.placer(c.article, c.m, poses[k], 0, false);
+            reste.delete(c);
+          }
+        });
+        s.occ.push({ x0: pl.x - 0.35, y0: pl.y - 0.35, x1: pl.x + pl.fw + 0.35, y1: pl.y + pl.fd + 0.35, h: 0.9 });
+      } else reste.add(table);
+    }
+  }
+
+  // bureau : chaise devant le bureau
+  const bureau = prendre('bureau');
+  if (bureau) {
+    const pl = s.contreUnMur(bureau.article, bureau.m);
+    if (pl) {
+      const cb = prendre('chaise-bureau') ?? (type !== 'sejour' && type !== 'studio' ? prendre('chaise') : undefined);
+      if (cb) {
+        const dx = pl.rot === 90 ? 1 : pl.rot === 270 ? -1 : 0;
+        const dy = pl.rot === 0 ? 1 : pl.rot === 180 ? -1 : 0;
+        const rot = ({ 0: 180, 90: 270, 180: 0, 270: 90 } as Record<number, Rotation>)[pl.rot];
+        const cx = pl.x + pl.fw / 2 + dx * (pl.fw / 2 + 0.12);
+        const cy = pl.y + pl.fd / 2 + dy * (pl.fd / 2 + 0.12);
+        s.placer(cb.article, cb.m, s.centre(cb.m, cx, cy, rot), 0, false);
+        s.occ.push({ ...s.rect(cb.m, s.centre(cb.m, cx, cy, rot)) });
+      }
+    } else s.nonDessines.push(bureau.article.uid);
+  }
+
+  // le reste, du plus encombrant au plus petit
+  const ordre = Array.from(reste).sort((a, b) => b.m.w * b.m.d - a.m.w * a.m.d);
+  const differes: Instance[] = [];
+  for (const i of ordre) {
+    const pl = i.m.placement;
+    if (pl === 'surface' || pl === 'plan' || pl === 'plafond' || pl === 'mural') {
+      differes.push(i);
+      continue;
+    }
+    let ok: Place | null = null;
+    if (pl === 'tapis') ok = s.placer(i.article, i.m, s.centre(i.m, w / 2, d / 2, 0), 0, false);
+    else if (pl === 'mur') ok = s.contreUnMur(i.article, i.m);
+    else ok = s.auSol(i.article, i.m);
+    if (!ok) s.nonDessines.push(i.article.uid);
+  }
+
+  // objets fixés au mur, posés sur un meuble, puis suspensions
+  let nbSuspensions = 0;
+  for (const i of differes) {
+    const id = i.article.meubleId;
+    const pl = i.m.placement;
+    let ok = false;
+    if (pl === 'mural') {
+      ok = Boolean(s.auMur(i.article, i.m));
+      if (!ok && id === 'television') ok = s.surUnMeuble(i.article, modele(id, { ...i.article.options, support: 'Posée sur un meuble' }) ?? i.m, HOTES.television);
+    } else if (pl === 'surface' || pl === 'plan') {
+      ok = s.surUnMeuble(i.article, i.m, HOTES[id] ?? []);
+      if (!ok && id === 'plante') ok = Boolean(s.auSol(i.article, i.m));
+    } else if (pl === 'plafond') {
+      const cible = id === 'suspension-repas' ? s.trouver('table-manger') : (s.trouver('table-basse') ?? (id === 'suspension-salon' ? undefined : s.trouver('table-manger')));
+      const cx = cible ? cible.x + cible.fw / 2 : w / 2;
+      const cy = cible ? cible.y + cible.fd / 2 : d / 2;
+      const decal = cible?.article.meubleId === 'table-manger' && cible.fw > 1.5 ? (nbSuspensions % 2 === 0 ? -0.4 : 0.4) : nbSuspensions * 0.5;
+      s.auPlafond(i.article, i.m, cx + decal, cy);
+      nbSuspensions++;
+      ok = true;
+    }
+    if (!ok) s.nonDessines.push(i.article.uid);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scène complète
+// ---------------------------------------------------------------------------
+
+export interface Scene {
+  prims: Prim[];
+  etiquettes: { nom: string; x: number; y: number }[];
+  /** Articles du projet qui n'ont pas trouvé de place sur le plan (ou sans dessin) */
+  nonDessines: string[];
+}
+
+export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): Scene {
+  const prims: Prim[] = [];
+  const etiquettes: Scene['etiquettes'] = [];
+  const nonDessines: string[] = [];
+
+  for (const p of pieces) {
+    const sol = p.type === 'cuisine' || p.type === 'sdb' ? CARRELAGE : PARQUET;
+    prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, sol));
+    if (p.y === 0) prims.push(box(p.x, -0.12, -0.12, p.w, 0.12, HAUTEUR_MUR + 0.12, MUR));
+    if (p.x === 0) prims.push(box(-0.12, p.y, -0.12, 0.12, p.d, HAUTEUR_MUR + 0.12, MUR));
+    if (p.y > 0) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
+    if (p.x > 0) prims.push(box(p.x - 0.04, p.y + (p.y > 0 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0 ? 0.04 : 0), 0.3, CLOISON));
+    for (const f of p.fenetres) {
+      const a0 = f.centre - f.largeur / 2;
+      if (f.mur === 'nord') {
+        prims.push(box(p.x + a0, p.y, 0.9, f.largeur, 0.012, 1.3, '#FFFFFF'), box(p.x + a0 + 0.06, p.y + 0.012, 0.96, f.largeur - 0.12, 0.003, 1.18, '#BCD6E2'), box(p.x + f.centre - 0.02, p.y + 0.015, 0.96, 0.04, 0.004, 1.18, '#FFFFFF'));
+      } else {
+        prims.push(box(p.x, p.y + a0, 0.9, 0.012, f.largeur, 1.3, '#FFFFFF'), box(p.x + 0.012, p.y + a0 + 0.06, 0.96, 0.003, f.largeur - 0.12, 1.18, '#BCD6E2'), box(p.x + 0.015, p.y + f.centre - 0.02, 0.96, 0.004, 0.04, 1.18, '#FFFFFF'));
+      }
+    }
+    const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
+    etiquettes.push({ nom: p.nom, x: ex, y: ey });
+  }
+  prims.push(box(-0.12, -0.12, -0.12, 0.12, 0.12, HAUTEUR_MUR + 0.12, MUR));
+
+  for (const p of pieces) {
+    const ici = articles.filter((a) => a.piece === p.id);
+    const linge = ici.find((a) => a.meubleId === 'linge-lit')?.options.couleur;
+    const instances: Instance[] = [];
+    for (const a of ici) {
+      const options = a.meubleId === 'lit' && linge ? { ...a.options, _linge: linge } : a.options;
+      const m = modele(a.meubleId, options);
+      if (!m) continue;
+      for (let k = 0; k < Math.max(1, Math.min(a.quantite, 12)); k++) instances.push({ article: a, m });
+    }
+    const s = new Salle(p);
+    composer(s, instances);
+    // rideaux aux fenêtres
+    for (const r of ici.filter((a) => a.meubleId === 'rideaux' || a.meubleId === 'rideaux-occultants')) {
+      const c = teinte(r.options.couleur, '#D8CBB3');
+      for (const f of p.fenetres) {
+        const a0 = f.centre - f.largeur / 2 - 0.3;
+        const a1 = f.centre + f.largeur / 2 + 0.02;
+        for (const a of [a0, a1]) {
+          s.prims.push(f.mur === 'nord' ? { ...box(a, 0.02, 0.02, 0.28, 0.07, 2.35, c), uid: r.uid } : { ...box(0.02, a, 0.02, 0.07, 0.28, 2.35, c), uid: r.uid });
+        }
+      }
+    }
+    prims.push(...poser(s.prims, p.w, p.d, 0, p.x, p.y));
+    nonDessines.push(...s.nonDessines);
+  }
+  return { prims, etiquettes, nonDessines: Array.from(new Set(nonDessines)) };
+}
+
+/** Pièce principale où l'on range un meuble, ou rien pour le linge et les petits objets */
+export function aUneZoneSurLePlan(meubleId: string): boolean {
+  return MEUBLE_PAR_ID[meubleId]?.zone !== 'maison';
+}
