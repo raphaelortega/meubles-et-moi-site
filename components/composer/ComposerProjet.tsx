@@ -7,11 +7,15 @@ import {
   Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles,
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
-import { ArticleProjet, Piece3D, planLogement, pieceParDefaut } from '@/lib/plan3d';
+import { ArticleProjet, Piece3D, PoseManuelle, MeubleScene, planLogement, pieceParDefaut } from '@/lib/plan3d';
 import { aUnDessin } from '@/lib/modeles3d';
 import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPlan, ajouterMinimumLegal } from '@/lib/projet';
 import { Plan3D, Vignette } from './Plan3D';
 import { ImportPlan } from './ImportPlan';
+
+// « Importer mon plan » est désactivé tant que la lecture n'est pas assez fiable (voir app/api/plan/route.ts).
+// Pour le réactiver : NEXT_PUBLIC_IMPORT_PLAN=oui sur Vercel (la politique de confidentialité suit la même variable).
+const IMPORT_PLAN = process.env.NEXT_PUBLIC_IMPORT_PLAN === 'oui';
 
 const ICONES: Record<string, React.ElementType> = {
   vaisselle: Utensils, couverts: Utensils, ustensiles: Utensils, 'verres-tasses': GlassWater,
@@ -54,6 +58,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   // « Importer mon plan » n'est proposé que si la lecture automatique est activée côté serveur
   const [importActif, setImportActif] = useState(false);
   useEffect(() => {
+    if (!IMPORT_PLAN) return;
     let annule = false;
     fetch('/api/plan')
       .then((r) => (r.ok ? r.json() : { actif: false }))
@@ -105,7 +110,8 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
     if (!brouillon) return;
     const { uid, ...reste } = brouillon;
     if (uid) {
-      onChange(articles.map((a) => (a.uid === uid ? { ...a, ...reste } : a)));
+      // changement de pièce : le meuble est replacé automatiquement dans sa nouvelle pièce
+      onChange(articles.map((a) => (a.uid === uid ? { ...a, ...reste, poses: a.piece === reste.piece ? a.poses : undefined } : a)));
       signaler([uid]);
     } else {
       const nouveau: ArticleProjet = { uid: nouvelUid(), ...reste };
@@ -122,6 +128,49 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
 
   const changerQuantite = (uid: string, delta: number) => {
     onChange(articles.map((a) => (a.uid === uid ? { ...a, quantite: Math.max(1, Math.min(20, a.quantite + delta)) } : a)));
+  };
+
+  /**
+   * Déplacement à la main. Au premier déplacement, toute la disposition affichée est figée,
+   * pour que les autres meubles ne bougent pas ; les meubles ajoutés ensuite se placent autour.
+   */
+  const deplacer = (m: MeubleScene, piece: string, pose: PoseManuelle, meubles: MeubleScene[]) => {
+    const figees = new Map<string, (PoseManuelle | null)[]>();
+    for (const x of meubles) {
+      const a = articles.find((k) => k.uid === x.uid);
+      if (!a) continue;
+      const poses = figees.get(x.uid) ?? Array.from({ length: a.quantite }, (_, k) => a.poses?.[k] ?? null);
+      poses[x.k] = { x: x.x, y: x.y, rot: x.rot };
+      figees.set(x.uid, poses);
+    }
+    // les chaises autour de la table la suivent : elles se replacent autour de sa nouvelle position
+    if (m.meubleId === 'table-manger') {
+      const pres = (c: MeubleScene) => c.piece === m.piece && c.x < m.x + Math.max(m.w, m.d) + 0.7 && c.x > m.x - 0.9 && c.y < m.y + Math.max(m.w, m.d) + 0.7 && c.y > m.y - 0.9;
+      for (const c of meubles.filter((c) => c.meubleId === 'chaise' && pres(c))) {
+        const poses = figees.get(c.uid);
+        if (poses) poses[c.k] = null;
+      }
+    }
+    onChange(
+      articles.map((a) => {
+        if (a.uid === m.uid) {
+          if (a.piece !== piece) return { ...a, piece, poses: [pose] };
+          const poses = figees.get(a.uid) ?? Array.from({ length: a.quantite }, (_, k) => a.poses?.[k] ?? null);
+          poses[m.k] = pose;
+          return { ...a, poses };
+        }
+        // la table change de pièce : ses chaises la suivent
+        if (m.meubleId === 'table-manger' && piece !== m.piece && a.meubleId === 'chaise' && a.piece === m.piece) return { ...a, piece, poses: undefined };
+        const poses = figees.get(a.uid);
+        return poses ? { ...a, poses } : a;
+      }),
+    );
+  };
+
+  const aDesPoses = articles.some((a) => a.poses?.some(Boolean));
+  const dispositionAuto = () => {
+    onChange(articles.map((a) => (a.poses ? { ...a, poses: undefined } : a)));
+    signaler([], 'Disposition automatique');
   };
 
   const minimumLegal = () => {
@@ -154,6 +203,8 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           recents={recents}
           surbrillance={surbrillance}
           onSelect={ouvrirExistant}
+          onDeplacer={deplacer}
+          onMessage={(t) => signaler([], t)}
           className="absolute inset-0 w-full h-full p-2 sm:p-4"
         />
         <div className="absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-1.5 pointer-events-none">
@@ -165,8 +216,18 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
               {total} article{total > 1 ? 's' : ''}
             </span>
           </div>
+          <div className="flex items-center gap-1.5 pointer-events-auto">
+            {aDesPoses && (
+              <button
+                type="button"
+                onClick={dispositionAuto}
+                className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur border border-black/5 text-[10px] sm:text-[11px] font-bold text-[#063B39]/70 hover:text-[#063B39] flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" /> Disposition automatique
+              </button>
+            )}
           {onPlanImporte && (importActif || planImporte) && (
-            <div className="flex items-center gap-1.5 pointer-events-auto">
+            <>
               {planImporte && (
                 <button
                   type="button"
@@ -183,8 +244,9 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
               >
                 <Upload className="w-3 h-3" /> {planImporte ? 'Changer de plan' : 'Importer mon plan'}
               </button>}
-            </div>
+            </>
           )}
+          </div>
         </div>
         <AnimatePresence>
           {message && (
@@ -210,7 +272,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         )}
         <p className="hidden lg:block absolute bottom-3 left-4 right-4 text-[11px] text-[#063B39]/55 leading-snug pointer-events-none">
           Dessin indicatif. Vos meubles sont ensuite chinés en seconde main au plus près de vos choix : ils seront forcément un peu différents.
-          Cliquez sur un meuble pour le modifier.
+          Faites glisser un meuble pour le déplacer, cliquez dessus pour le tourner ou le modifier.
         </p>
       </div>
 
@@ -360,7 +422,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         )}
         <p className="lg:hidden shrink-0 px-4 py-2 text-[10px] text-[#063B39]/55 leading-snug border-t border-stone-200/80 flex gap-1.5">
           <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
-          Dessin indicatif : vos meubles sont chinés au plus près de vos choix et seront un peu différents. Touchez un meuble pour le modifier.
+          Dessin indicatif : vos meubles sont chinés au plus près de vos choix et seront un peu différents. Faites glisser un meuble pour le déplacer, touchez-le pour le tourner ou le modifier.
         </p>
       </div>
 

@@ -50,7 +50,8 @@ Types :
 - Si l'image n'est pas un plan de logement lisible, mets lisible à false, pieces vide, et explique pourquoi dans message.
 - message : une phrase courte pour le client, par exemple ce que tu as dû estimer. Pas de chiffres inventés présentés comme sûrs.`;
 
-const lectureActive = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.VERCEL);
+// Désactivé tant que NEXT_PUBLIC_IMPORT_PLAN ne vaut pas « oui » (lecture pas assez fiable, voir ComposerProjet)
+const lectureActive = () => process.env.NEXT_PUBLIC_IMPORT_PLAN === 'oui' && Boolean(process.env.ANTHROPIC_API_KEY || process.env.VERCEL);
 
 const GATEWAY = 'https://ai-gateway.vercel.sh';
 

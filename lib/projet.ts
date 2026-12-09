@@ -1,6 +1,6 @@
 // Outils du configurateur : valeurs par défaut, texte envoyé avec la demande de devis, liste minimale.
 import { MEUBLES, MEUBLE_PAR_ID, MINIMUM_MEUBLE, Meuble } from '@/data/catalogue';
-import { ArticleProjet, Piece3D, pieceParDefaut } from './plan3d';
+import { ArticleProjet, Piece3D, PoseManuelle, pieceParDefaut } from './plan3d';
 
 export const optionsParDefaut = (m: Meuble): Record<string, string> => Object.fromEntries(m.options.map((o) => [o.id, o.defaut]));
 
@@ -42,7 +42,12 @@ export function nettoyerListe(brut: unknown): ArticleProjet[] {
       const options = Object.fromEntries(
         m.options.map((o) => [o.id, o.valeurs.includes(a.options?.[o.id]) ? a.options[o.id] : o.defaut]),
       );
-      return { ...a, options, quantite: Math.max(1, Number(a.quantite) || 1), precisions: typeof a.precisions === 'string' ? a.precisions : '' };
+      const poseValide = (q: unknown): PoseManuelle | null => {
+        const v = q as PoseManuelle | null;
+        return v && Number.isFinite(v.x) && Number.isFinite(v.y) && [0, 90, 180, 270].includes(v.rot) ? { x: v.x, y: v.y, rot: v.rot } : null;
+      };
+      const poses = Array.isArray(a.poses) ? a.poses.slice(0, 20).map(poseValide) : undefined;
+      return { ...a, options, quantite: Math.max(1, Number(a.quantite) || 1), precisions: typeof a.precisions === 'string' ? a.precisions : '', poses };
     });
 }
 
@@ -52,7 +57,7 @@ export function adapterAuPlan(articles: ArticleProjet[], pieces: Piece3D[]): Art
   const res = articles.map((a) => {
     if (a.piece === null || pieces.some((p) => p.id === a.piece)) return a;
     change = true;
-    return { ...a, piece: pieceParDefaut(MEUBLE_PAR_ID[a.meubleId]?.zone ?? 'salon', pieces) };
+    return { ...a, piece: pieceParDefaut(MEUBLE_PAR_ID[a.meubleId]?.zone ?? 'salon', pieces), poses: undefined };
   });
   return change ? res : articles;
 }

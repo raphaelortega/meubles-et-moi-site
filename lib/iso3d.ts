@@ -23,6 +23,13 @@ export function proj(x: number, y: number, z: number): [number, number] {
   return [(x - y) * COS * ECHELLE, ((x + y) * SIN - z) * ECHELLE];
 }
 
+/** Point du sol (z = 0) qui se projette en (sx, sy) : inverse de proj */
+export function versSol(sx: number, sy: number): [number, number] {
+  const a = sx / (COS * ECHELLE); // x − y
+  const b = sy / (SIN * ECHELLE); // x + y
+  return [(a + b) / 2, (b - a) / 2];
+}
+
 // ---------------------------------------------------------------------------
 // Couleurs
 // ---------------------------------------------------------------------------

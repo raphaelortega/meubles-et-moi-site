@@ -5,6 +5,9 @@ import { Prim, box, cyl, vitre, poser, Rotation, proj } from './iso3d';
 import { modele, Modele } from './modeles3d';
 import { MEUBLE_PAR_ID, ZoneId, teinte } from '@/data/catalogue';
 
+/** Position choisie à la main pour un exemplaire d'un meuble : coin haut gauche dans la pièce, en mètres */
+export interface PoseManuelle { x: number; y: number; rot: Rotation }
+
 export interface ArticleProjet {
   uid: string;
   meubleId: string;
@@ -13,6 +16,8 @@ export interface ArticleProjet {
   options: Record<string, string>;
   quantite: number;
   precisions: string;
+  /** Positions déplacées à la main, par exemplaire (sinon placement automatique) */
+  poses?: (PoseManuelle | null)[];
 }
 
 export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree' | 'autre';
@@ -100,10 +105,16 @@ const BOIS_PLAN = '#BFA27E';
 const ELEMENT_CUISINE = '#F4F2EC';
 const HAUTEUR_MUR = 2.6;
 
-interface Rect { x0: number; y0: number; x1: number; y1: number; h: number }
+/** Emprise au sol. cle : exemplaire de meuble qui l'occupe ; souple : zone de dégagement (autour d'une table) */
+interface Rect { x0: number; y0: number; x1: number; y1: number; h: number; cle?: string; souple?: boolean; repas?: Repas }
+/** Une chaise peut se glisser un peu sous une table */
+type Repas = 'table' | 'chaise';
+const repasDe = (meubleId: string): Repas | undefined => (meubleId === 'table-manger' ? 'table' : meubleId === 'chaise' ? 'chaise' : undefined);
+interface OptionsLibre { souple?: boolean; ignorer?: string; repas?: Repas }
 interface Place { article: ArticleProjet; m: Modele; rot: Rotation; x: number; y: number; z: number; fw: number; fd: number; occupes: number }
 interface Pose { rot: Rotation; x: number; y: number }
-interface Instance { article: ArticleProjet; m: Modele }
+/** Un exemplaire de meuble. article.uid vaut « uid#k » (k : numéro d'exemplaire) */
+interface Instance { article: ArticleProjet; m: Modele; pose?: PoseManuelle | null }
 
 const emprise = (m: Modele, rot: Rotation) => (rot === 90 || rot === 270 ? { fw: m.d, fd: m.w } : { fw: m.w, fd: m.d });
 
@@ -121,10 +132,20 @@ class Salle {
   get murNord() { return this.p.y === 0; }
   get murOuest() { return this.p.x === 0; }
 
-  libre(r: Rect): boolean {
+  libre(r: Rect, opts: OptionsLibre = {}): boolean {
     const { w, d } = this.p;
     if (r.x0 < M - 0.001 || r.y0 < M - 0.001 || r.x1 > w - M + 0.001 || r.y1 > d - M + 0.001) return false;
-    for (const o of this.occ) if (r.x0 < o.x1 - 0.001 && r.x1 > o.x0 + 0.001 && r.y0 < o.y1 - 0.001 && r.y1 > o.y0 + 0.001) return false;
+    for (const o of this.occ) {
+      if ((opts.souple && o.souple) || (opts.ignorer && o.cle === opts.ignorer)) continue;
+      if (r.x0 < o.x1 - 0.001 && r.x1 > o.x0 + 0.001 && r.y0 < o.y1 - 0.001 && r.y1 > o.y0 + 0.001) {
+        // chaise contre une table : elle peut se glisser dessous de 25 cm au plus
+        if (opts.repas && o.repas && opts.repas !== o.repas) {
+          const recouvre = Math.min(Math.min(r.x1, o.x1) - Math.max(r.x0, o.x0), Math.min(r.y1, o.y1) - Math.max(r.y0, o.y0));
+          if (recouvre <= 0.25) continue;
+        }
+        return false;
+      }
+    }
     if (r.h > 0.88) {
       // un meuble haut ne se met pas devant une fenêtre
       for (const f of this.p.fenetres) {
@@ -145,7 +166,7 @@ class Salle {
   placer(a: ArticleProjet, m: Modele, pose: Pose, z = 0, occuper = true): Place {
     const { fw, fd } = emprise(m, pose.rot);
     this.prims.push(...poser(m.prims, m.w, m.d, pose.rot, pose.x, pose.y, z, a.uid));
-    if (occuper) this.occ.push({ x0: pose.x, y0: pose.y, x1: pose.x + fw, y1: pose.y + fd, h: z + m.h });
+    if (occuper) this.occ.push({ x0: pose.x, y0: pose.y, x1: pose.x + fw, y1: pose.y + fd, h: z + m.h, cle: a.uid, repas: repasDe(a.meubleId) });
     const pl: Place = { article: a, m, rot: pose.rot, x: pose.x, y: pose.y, z, fw, fd, occupes: 0 };
     this.places.push(pl);
     return pl;
@@ -405,6 +426,11 @@ function chaisesAutour(t: Place, n: number): Pose[] {
   return ordre.slice(0, n);
 }
 
+/** Meubles posés au sol, que l'on peut déplacer à la main (pas les objets muraux, suspendus ou posés sur un meuble) */
+export const estDeplacable = (m: Modele) => m.placement === 'sol' || m.placement === 'mur' || m.placement === 'tapis';
+
+const dansLaPiece = (p: Piece3D, r: Rect) => r.x0 >= M - 0.001 && r.y0 >= M - 0.001 && r.x1 <= p.w - M + 0.001 && r.y1 <= p.d - M + 0.001;
+
 function composer(s: Salle, instances: Instance[]) {
   const reste = new Set<Instance>(instances);
   const prendre = (id: string) => {
@@ -418,6 +444,21 @@ function composer(s: Salle, instances: Instance[]) {
   if (type === 'cuisine') (s.murOuest && !s.murNord ? cuisineContreOuest(s, instances) : construireCuisine(s, instances, M, w - 2 * M, s.murNord)).forEach((i) => reste.delete(i));
   if (type === 'studio') construireCuisine(s, instances, w - 3.15, 3.05, true).forEach((i) => reste.delete(i));
   if (type === 'sdb') construireSdb(s, instances).forEach((i) => reste.delete(i));
+
+  // meubles déplacés à la main : posés avant le placement automatique (s'ils tiennent encore)
+  for (const i of instances) {
+    if (!i.pose || !reste.has(i) || !estDeplacable(i.m)) continue;
+    const pose: Pose = { rot: i.pose.rot, x: i.pose.x, y: i.pose.y };
+    const r = s.rect(i.m, pose);
+    if (i.m.placement === 'tapis' ? !dansLaPiece(s.p, r) : !s.libre(r, { repas: repasDe(i.article.meubleId) })) {
+      // une chaise qui ne tient plus revient autour de la table plutôt que contre un mur
+      if (i.article.meubleId === 'chaise') i.pose = null;
+      continue;
+    }
+    s.placer(i.article, i.m, pose, 0, i.m.placement !== 'tapis');
+    reste.delete(i);
+    if (i.article.meubleId === 'lit') instances.filter((k) => (k.article.meubleId === 'matelas' || k.article.meubleId === 'sommier') && reste.has(k)).forEach((k) => reste.delete(k));
+  }
 
   // coin nuit : studio, ou séjour qui reçoit le lit quand le logement n'a pas de chambre (plan importé)
   const coinNuit = type === 'studio' || (type === 'sejour' && instances.some((i) => i.article.meubleId === 'lit'));
@@ -477,21 +518,27 @@ function composer(s: Salle, instances: Instance[]) {
       if (!s.essayer(mtv.article, mtv.m, [s.centre(mtv.m, xTv + fw / 2, cySalon, 270), s.nord(mtv.m, xSalon + 0.6)])) reste.add(mtv);
     }
     const table = prendre('table-manger');
-    if (table) {
+    // table déplacée à la main : les chaises sans place se mettent quand même autour
+    const tableManuelle = table ? undefined : s.places.find((k) => k.article.meubleId === 'table-manger');
+    if (table || tableManuelle) {
       const cx = type === 'studio' ? 4.55 : (xTv + 0.6 + w) / 2;
       const cy = type === 'studio' ? 2.45 : d / 2 + 0.35;
-      const pl = s.essayer(table.article, table.m, [s.centre(table.m, cx, cy, 0), s.centre(table.m, cx, cy + 0.4, 0), s.centre(table.m, cx - 0.4, cy, 0)]);
+      const pl = tableManuelle ?? (table && s.essayer(table.article, table.m, [s.centre(table.m, cx, cy, 0), s.centre(table.m, cx, cy + 0.4, 0), s.centre(table.m, cx - 0.4, cy, 0)]));
       if (pl) {
         const chaises = instances.filter((i) => i.article.meubleId === 'chaise' && reste.has(i));
         const poses = chaisesAutour(pl, chaises.length);
-        chaises.forEach((c, k) => {
-          if (k < poses.length) {
-            s.placer(c.article, c.m, poses[k], 0, false);
-            reste.delete(c);
-          }
+        const prises = new Set<number>();
+        chaises.forEach((c) => {
+          // première place libre autour de la table (pas sur un meuble déplacé à la main)
+          const k = poses.findIndex((p, j) => !prises.has(j) && s.libre({ ...s.rect(c.m, p), h: 0 }, { souple: true, ignorer: pl.article.uid, repas: 'chaise' }));
+          if (k < 0) return;
+          prises.add(k);
+          s.placer(c.article, c.m, poses[k], 0, false);
+          s.occ.push({ ...s.rect(c.m, poses[k]), cle: c.article.uid, souple: true, repas: 'chaise' });
+          reste.delete(c);
         });
-        s.occ.push({ x0: pl.x - 0.35, y0: pl.y - 0.35, x1: pl.x + pl.fw + 0.35, y1: pl.y + pl.fd + 0.35, h: 0.9 });
-      } else reste.add(table);
+        if (!tableManuelle) s.occ.push({ x0: pl.x - 0.35, y0: pl.y - 0.35, x1: pl.x + pl.fw + 0.35, y1: pl.y + pl.fd + 0.35, h: 0.9, souple: true });
+      } else if (table) reste.add(table);
     }
   }
 
@@ -508,7 +555,7 @@ function composer(s: Salle, instances: Instance[]) {
         const cx = pl.x + pl.fw / 2 + dx * (pl.fw / 2 + 0.12);
         const cy = pl.y + pl.fd / 2 + dy * (pl.fd / 2 + 0.12);
         s.placer(cb.article, cb.m, s.centre(cb.m, cx, cy, rot), 0, false);
-        s.occ.push({ ...s.rect(cb.m, s.centre(cb.m, cx, cy, rot)) });
+        s.occ.push({ ...s.rect(cb.m, s.centre(cb.m, cx, cy, rot)), cle: cb.article.uid });
       }
     } else s.nonDessines.push(bureau.article.uid);
   }
@@ -558,17 +605,50 @@ function composer(s: Salle, instances: Instance[]) {
 // Scène complète
 // ---------------------------------------------------------------------------
 
+/** Un exemplaire de meuble posé au sol, que l'on peut déplacer (coordonnées dans sa pièce) */
+export interface MeubleScene {
+  /** « uid#k » : article et numéro d'exemplaire */
+  cle: string;
+  uid: string;
+  k: number;
+  meubleId: string;
+  options: Record<string, string>;
+  piece: string;
+  x: number;
+  y: number;
+  rot: Rotation;
+  /** Dimensions du meuble non tourné, et hauteur */
+  w: number;
+  d: number;
+  h: number;
+  tapis: boolean;
+}
+
+/** Emprise occupée dans une pièce (cle : exemplaire de meuble ; sans cle : élément fixe de cuisine ou de salle de bains) */
+export interface Obstacle { x0: number; y0: number; x1: number; y1: number; h: number; cle?: string; repas?: Repas }
+
 export interface Scene {
   prims: Prim[];
   etiquettes: { nom: string; x: number; y: number }[];
   /** Articles du projet qui n'ont pas trouvé de place sur le plan (ou sans dessin) */
   nonDessines: string[];
+  /** Meubles déplaçables, et obstacles de chaque pièce */
+  meubles: MeubleScene[];
+  obstacles: Record<string, Obstacle[]>;
 }
+
+/** Sépare « uid#k » en uid et numéro d'exemplaire */
+export const lireCle = (cle: string): { uid: string; k: number } => {
+  const i = cle.lastIndexOf('#');
+  return i < 0 ? { uid: cle, k: 0 } : { uid: cle.slice(0, i), k: Number(cle.slice(i + 1)) || 0 };
+};
 
 export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): Scene {
   const prims: Prim[] = [];
   const etiquettes: Scene['etiquettes'] = [];
   const nonDessines: string[] = [];
+  const meubles: MeubleScene[] = [];
+  const obstacles: Scene['obstacles'] = {};
 
   for (const p of pieces) {
     const sol = p.type === 'cuisine' || p.type === 'sdb' ? CARRELAGE : PARQUET;
@@ -598,7 +678,10 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
       const options = a.meubleId === 'lit' && linge ? { ...a.options, _linge: linge } : a.options;
       const m = modele(a.meubleId, options);
       if (!m) continue;
-      for (let k = 0; k < Math.max(1, Math.min(a.quantite, 12)); k++) instances.push({ article: a, m });
+      for (let k = 0; k < Math.max(1, Math.min(a.quantite, 12)); k++) {
+        // un objet par exemplaire, pour pouvoir les déplacer un par un
+        instances.push({ article: { ...a, uid: `${a.uid}#${k}` }, m, pose: a.poses?.[k] ?? null });
+      }
     }
     const s = new Salle(p);
     composer(s, instances);
@@ -614,9 +697,52 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
       }
     }
     prims.push(...poser(s.prims, p.w, p.d, 0, p.x, p.y));
-    nonDessines.push(...s.nonDessines);
+    nonDessines.push(...s.nonDessines.map((c) => lireCle(c).uid));
+
+    for (const pl of s.places) {
+      if (pl.z !== 0 || !estDeplacable(pl.m)) continue;
+      const { uid, k } = lireCle(pl.article.uid);
+      meubles.push({ cle: pl.article.uid, uid, k, meubleId: pl.article.meubleId, options: pl.article.options, piece: p.id, x: pl.x, y: pl.y, rot: pl.rot, w: pl.m.w, d: pl.m.d, h: pl.m.h, tapis: pl.m.placement === 'tapis' });
+    }
+    obstacles[p.id] = s.occ.filter((o) => !o.souple || o.cle).map(({ x0, y0, x1, y1, h, cle, repas }) => ({ x0, y0, x1, y1, h, cle, repas }));
   }
-  return { prims, etiquettes, nonDessines: Array.from(new Set(nonDessines)) };
+  return { prims, etiquettes, nonDessines: Array.from(new Set(nonDessines)), meubles, obstacles };
+}
+
+/** La pose d'un meuble dans une pièce est-elle libre (dans la pièce, sans chevaucher les autres, pas devant une fenêtre si haut) ? */
+export function poseLibre(p: Piece3D, obstacles: Obstacle[], cle: string, m: { w: number; d: number; h: number; tapis: boolean; meubleId?: string }, pose: PoseManuelle): boolean {
+  const s = new Salle(p);
+  const { fw, fd } = pose.rot === 90 || pose.rot === 270 ? { fw: m.d, fd: m.w } : { fw: m.w, fd: m.d };
+  const r: Rect = { x0: pose.x, y0: pose.y, x1: pose.x + fw, y1: pose.y + fd, h: m.h };
+  if (m.tapis) return dansLaPiece(p, r);
+  s.occ = obstacles.filter((o) => o.cle !== cle);
+  return s.libre(r, { repas: m.meubleId ? repasDe(m.meubleId) : undefined });
+}
+
+/** Pose libre la plus proche (le meuble est décalé au lieu de chevaucher), ou null */
+export function poseProche(p: Piece3D, obstacles: Obstacle[], cle: string, m: { w: number; d: number; h: number; tapis: boolean; meubleId?: string }, pose: PoseManuelle): PoseManuelle | null {
+  const { fw, fd } = pose.rot === 90 || pose.rot === 270 ? { fw: m.d, fd: m.w } : { fw: m.w, fd: m.d };
+  const borne = (v: number, max: number) => Math.min(Math.max(v, M), Math.max(M, max - M));
+  const base = { ...pose, x: borne(pose.x, p.w - fw), y: borne(pose.y, p.d - fd) };
+  if (poseLibre(p, obstacles, cle, m, base)) return base;
+  const pas = 0.05;
+  const maxR = Math.ceil(Math.max(p.w, p.d) / pas);
+  for (let r = 1; r <= maxR; r++) {
+    let meilleure: PoseManuelle | null = null;
+    let dist = Infinity;
+    for (let i = -r; i <= r; i++) {
+      for (const [dx, dy] of [[i, -r], [i, r], [-r, i], [r, i]]) {
+        const c = { ...pose, x: Math.round((base.x + dx * pas) * 100) / 100, y: Math.round((base.y + dy * pas) * 100) / 100 };
+        const dd = (c.x - pose.x) ** 2 + (c.y - pose.y) ** 2;
+        if (dd < dist && poseLibre(p, obstacles, cle, m, c)) {
+          meilleure = c;
+          dist = dd;
+        }
+      }
+    }
+    if (meilleure) return meilleure;
+  }
+  return null;
 }
 
 /** Pièce principale où l'on range un meuble, ou rien pour le linge et les petits objets */
