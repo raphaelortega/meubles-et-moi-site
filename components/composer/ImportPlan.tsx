@@ -173,7 +173,7 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ onFermer, onPlan }) => {
         >
           {etat === 'lecture' ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" /> Lecture du plan… (jusqu’à une minute)
+              <Loader2 className="w-4 h-4 animate-spin" /> Lecture du plan… (une à deux minutes)
             </>
           ) : (
             'Reproduire mon plan'
