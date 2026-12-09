@@ -44,11 +44,15 @@ On te donne un plan (photo, scan, capture ou PDF). Décris chaque pièce comme u
 
 const lectureActive = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.VERCEL);
 
-/** Client Claude : API Anthropic si une clé est fournie, sinon Vercel AI Gateway (jeton OIDC du projet) */
-async function clientClaude(): Promise<{ client: Anthropic; modele: string }> {
-  if (process.env.ANTHROPIC_API_KEY) return { client: new Anthropic(), modele: 'claude-opus-5-5' };
+/**
+ * Client Claude : API Anthropic si une clé est fournie, sinon Vercel AI Gateway (jeton OIDC du projet).
+ * Sur la Gateway, les modèles sont essayés dans l'ordre : le crédit gratuit de Vercel ne donne pas accès
+ * à tous les modèles (erreur 403), on passe alors au suivant.
+ */
+async function clientClaude(): Promise<{ client: Anthropic; modeles: string[] }> {
+  if (process.env.ANTHROPIC_API_KEY) return { client: new Anthropic(), modeles: ['claude-opus-5-5'] };
   const client = new Anthropic({ apiKey: await getVercelOidcToken(), baseURL: 'https://ai-gateway.vercel.sh' });
-  return { client, modele: 'anthropic/claude-opus-5.5' };
+  return { client, modeles: ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5'] };
 }
 
 /** Le site n'affiche « Importer mon plan » que si la lecture est activée (clé présente) */
@@ -88,14 +92,29 @@ export async function POST(request: Request) {
     : { type: 'image', source: { type: 'base64', media_type: type as TypeImage, data: donnees } };
 
   try {
-    const { client, modele } = await clientClaude();
-    const reponse = await client.messages.create({
-      model: modele,
-      max_tokens: 16000,
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA_PLAN as unknown as Record<string, unknown> } },
-      system: CONSIGNES,
-      messages: [{ role: 'user', content: [fichier, { type: 'text', text: 'Voici le plan du logement. Décris ses pièces.' }] }],
-    });
+    const { client, modeles } = await clientClaude();
+    let reponse: Anthropic.Message | null = null;
+    for (let i = 0; i < modeles.length; i++) {
+      const modele = modeles[i];
+      try {
+        reponse = await client.messages.create({
+          model: modele,
+          max_tokens: 16000,
+          output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA_PLAN as unknown as Record<string, unknown> } },
+          system: CONSIGNES,
+          messages: [{ role: 'user', content: [fichier, { type: 'text', text: 'Voici le plan du logement. Décris ses pièces.' }] }],
+        });
+        break;
+      } catch (e) {
+        // Modèle non accessible avec ce compte : on essaie le suivant
+        if (e instanceof Anthropic.PermissionDeniedError && i < modeles.length - 1) {
+          console.warn('Lecture du plan : modèle refusé', modele, e.message);
+          continue;
+        }
+        throw e;
+      }
+    }
+    if (!reponse) throw new Error('Aucun modèle disponible');
 
     if (reponse.stop_reason === 'refusal' || reponse.stop_reason === 'max_tokens') {
       return NextResponse.json({ erreur: "Nous n'avons pas pu lire ce plan." }, { status: 422 });
