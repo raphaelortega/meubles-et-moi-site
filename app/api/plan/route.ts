@@ -1,9 +1,12 @@
 // « Importer mon plan » : lit le plan d'appartement envoyé par le client (image ou PDF) avec l'API Claude
 // et renvoie les pièces sous forme de rectangles (voir lib/planImporte.ts).
-// Nécessite ANTHROPIC_API_KEY (variable Vercel). Sans elle, la route répond 503 et le site
-// propose simplement de garder le plan type. Le fichier n'est ni stocké ni joint à la demande de devis.
+// Accès au modèle : sur Vercel, par Vercel AI Gateway avec le jeton OIDC du projet (facturé sur le compte
+// Vercel, aucune clé à gérer). Si ANTHROPIC_API_KEY est renseignée, appel direct à l'API Anthropic à la place.
+// Hors Vercel et sans clé, la route répond 503 et le bouton n'est pas affiché.
+// Le fichier n'est ni stocké ni joint à la demande de devis.
 import { NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { getVercelOidcToken } from '@vercel/oidc';
 import { SCHEMA_PLAN, PlanLu } from '@/lib/planImporte';
 
 export const runtime = 'nodejs';
@@ -39,13 +42,22 @@ On te donne un plan (photo, scan, capture ou PDF). Décris chaque pièce comme u
 - Si l'image n'est pas un plan de logement lisible, mets lisible à false, pieces vide, et explique pourquoi dans message.
 - message : une phrase courte pour le client, par exemple ce que tu as dû estimer. Pas de chiffres inventés présentés comme sûrs.`;
 
+const lectureActive = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.VERCEL);
+
+/** Client Claude : API Anthropic si une clé est fournie, sinon Vercel AI Gateway (jeton OIDC du projet) */
+async function clientClaude(): Promise<{ client: Anthropic; modele: string }> {
+  if (process.env.ANTHROPIC_API_KEY) return { client: new Anthropic(), modele: 'claude-opus-5-5' };
+  const client = new Anthropic({ apiKey: await getVercelOidcToken(), baseURL: 'https://ai-gateway.vercel.sh' });
+  return { client, modele: 'anthropic/claude-opus-5.5' };
+}
+
 /** Le site n'affiche « Importer mon plan » que si la lecture est activée (clé présente) */
 export async function GET() {
-  return NextResponse.json({ actif: Boolean(process.env.ANTHROPIC_API_KEY) }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ actif: lectureActive() }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
-  if (!process.env.ANTHROPIC_API_KEY) {
+  if (!lectureActive()) {
     return NextResponse.json({ erreur: "La lecture automatique des plans n'est pas encore activée." }, { status: 503 });
   }
 
@@ -71,17 +83,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ erreur: 'Fichier trop lourd (3 Mo maximum).' }, { status: 400 });
   }
 
-  const fichier: Anthropic.Beta.BetaContentBlockParam = estPdf
+  const fichier: Anthropic.ContentBlockParam = estPdf
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: donnees } }
     : { type: 'image', source: { type: 'base64', media_type: type as TypeImage, data: donnees } };
 
-  const client = new Anthropic();
   try {
-    const reponse = await client.beta.messages.create({
-      model: 'claude-opus-5-5',
+    const { client, modele } = await clientClaude();
+    const reponse = await client.messages.create({
+      model: modele,
       max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA_PLAN as unknown as Record<string, unknown> } },
       system: CONSIGNES,
       messages: [{ role: 'user', content: [fichier, { type: 'text', text: 'Voici le plan du logement. Décris ses pièces.' }] }],
@@ -90,7 +100,7 @@ export async function POST(request: Request) {
     if (reponse.stop_reason === 'refusal' || reponse.stop_reason === 'max_tokens') {
       return NextResponse.json({ erreur: "Nous n'avons pas pu lire ce plan." }, { status: 422 });
     }
-    const texte = reponse.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')?.text ?? '';
+    const texte = reponse.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
     const plan = JSON.parse(texte) as PlanLu;
     return NextResponse.json({ plan });
   } catch (e) {

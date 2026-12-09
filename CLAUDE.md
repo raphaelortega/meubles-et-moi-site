@@ -40,7 +40,7 @@ Il n'y a pas de tests automatisés. Avant chaque commit : `npm run lint` puis `n
 
 ### Variables d'environnement
 
-Voir `.env.example`. Les variables utilisées par le code sont `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `RESEND_API_KEY` ou `BREVO_API_KEY`, `EMAIL_FROM`, `NOTIFICATION_EMAIL(S)`, `FORMSPREE_ID`, `FORMSPREE_URL`, `NEXT_PUBLIC_FORMSPREE_URLS` et `ANTHROPIC_API_KEY` (lecture des plans importés dans le configurateur, `app/api/plan/route.ts`). Les variables `VITE_*` ne sont plus lues.
+Voir `.env.example`. Les variables utilisées par le code sont `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `RESEND_API_KEY` ou `BREVO_API_KEY`, `EMAIL_FROM`, `NOTIFICATION_EMAIL(S)`, `FORMSPREE_ID`, `FORMSPREE_URL`, `NEXT_PUBLIC_FORMSPREE_URLS` et, en option, `ANTHROPIC_API_KEY` (lecture des plans importés, `app/api/plan/route.ts`). Sans cette clé, sur Vercel, la lecture passe par Vercel AI Gateway avec le jeton OIDC du projet, facturée sur le compte Vercel. Les variables `VITE_*` ne sont plus lues.
 Le site se lance et se compile sans ces variables. Seuls l'envoi et l'enregistrement des devis ne fonctionnent pas.
 Ne jamais versionner `.env` ou `.env.local`, ni afficher la valeur d'une clé.
 

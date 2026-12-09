@@ -90,7 +90,7 @@ export default function PolitiqueConfidentialitePage() {
         </p>
         <p>
           <strong>Plan de votre logement :</strong> si vous utilisez « Importer mon plan », le fichier (image ou PDF) est
-          envoyé à Anthropic, une société américaine, dont le service d’analyse lit le plan pour en déduire les pièces et
+          envoyé, par l’intermédiaire de notre hébergeur Vercel, à Anthropic, une société américaine, dont le service d’analyse lit le plan pour en déduire les pièces et
           leurs dimensions approximatives. Le fichier n’est pas conservé par Meubles&amp;moi et n’est pas joint à votre
           demande. Seule la liste des pièces reproduites (noms et dimensions approximatives) est gardée dans votre navigateur,
           puis envoyée avec votre demande si vous la validez. Évitez d’importer un plan qui comporte votre nom ou votre adresse.
