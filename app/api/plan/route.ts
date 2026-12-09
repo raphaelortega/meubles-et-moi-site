@@ -180,52 +180,53 @@ export async function POST(request: Request) {
     // Chaque essai a sa propre limite de temps, pour qu'un modèle lent ne bloque pas les suivants
     const finMax = Date.now() + (maxDuration - 15) * 1000;
     const delai = () => Math.max(5_000, Math.min(150_000, finMax - Date.now()));
+    const consigneJson = `${CONSIGNES}\n\nRéponds uniquement avec un objet JSON conforme à ce schéma, sans texte autour :\n${JSON.stringify(SCHEMA_PLAN)}`;
 
-    let reponse: Anthropic.Message | null = null;
-    for (let i = 0; i < modeles.length && !reponse && Date.now() < finMax - 10_000; i++) {
+    /** Une demande à un modèle : renvoie le plan lu, ou null si la réponse est inutilisable */
+    const demander = async (modele: string, params: Partial<Anthropic.MessageCreateParamsNonStreaming>): Promise<PlanLu | null> => {
+      const reponse = await client.messages.create(
+        { model: modele, max_tokens: 16000, system: CONSIGNES, messages: [{ role: 'user', content: contenu }], ...params },
+        { timeout: delai(), maxRetries: 0 },
+      );
+      const texte = reponse.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
+      console.info('Lecture du plan :', reponse.model, reponse.stop_reason, reponse.usage.input_tokens, reponse.usage.output_tokens,
+        reponse.content.map((b) => b.type).join('+'), texte.length);
+      if (reponse.stop_reason === 'refusal' || reponse.stop_reason === 'max_tokens') return null;
+      try {
+        return lireJson(texte);
+      } catch {
+        console.warn('Lecture du plan : JSON illisible', reponse.model);
+        return null;
+      }
+    };
+
+    let plan: PlanLu | null = null;
+    for (let i = 0; i < modeles.length && !plan && Date.now() < finMax - 10_000; i++) {
       const modele = modeles[i];
       const claude = modele.startsWith('anthropic/') || modele.startsWith('claude-');
+      const dernier = i === modeles.length - 1;
       try {
-        reponse = await client.messages.create({
-          model: modele,
-          max_tokens: claude ? 16000 : 8000,
-          output_config: claude ? { effort: 'medium', format } : { format },
-          system: CONSIGNES,
-          messages: [{ role: 'user', content: contenu }],
-        }, { timeout: delai(), maxRetries: 0 });
-      } catch (e) {
-        const dernier = i === modeles.length - 1;
-        if (e instanceof Anthropic.BadRequestError && !claude) {
-          // Format structuré non pris en charge par ce modèle : on redemande le JSON dans la consigne
-          console.warn('Lecture du plan : format refusé', modele, e.message);
+        if (claude) {
+          plan = await demander(modele, { output_config: { effort: 'medium', format } });
+        } else {
+          // Autres fournisseurs : réflexion coupée (sinon la réponse peut être tronquée), format structuré si possible
           try {
-            reponse = await client.messages.create({
-              model: modele,
-              max_tokens: 8000,
-              system: `${CONSIGNES}\n\nRéponds uniquement avec un objet JSON conforme à ce schéma, sans texte autour :\n${JSON.stringify(SCHEMA_PLAN)}`,
-              messages: [{ role: 'user', content: contenu }],
-            }, { timeout: delai(), maxRetries: 0 });
-            continue;
-          } catch (e2) {
-            if (dernier) throw e2;
-            console.warn('Lecture du plan : échec', modele, e2 instanceof Error ? e2.message : e2);
-            continue;
+            plan = await demander(modele, { output_config: { format }, thinking: { type: 'disabled' } });
+          } catch (e) {
+            if (!(e instanceof Anthropic.BadRequestError)) throw e;
+            console.warn('Lecture du plan : paramètres refusés', modele, e.message);
+            plan = await demander(modele, { system: consigneJson });
           }
         }
+      } catch (e) {
         if (dernier || !(e instanceof Anthropic.APIError) || e instanceof Anthropic.RateLimitError) throw e;
         // APIConnectionTimeoutError hérite d'APIError : on passe aussi au modèle suivant
         console.warn('Lecture du plan : modèle refusé ou trop lent', modele, e.status, e.message);
       }
     }
-    if (!reponse) throw new Error('Aucun modèle disponible');
-    console.info('Lecture du plan : lu avec', reponse.model, reponse.usage.input_tokens, reponse.usage.output_tokens);
-
-    if (reponse.stop_reason === 'refusal' || reponse.stop_reason === 'max_tokens') {
-      console.warn('Lecture du plan : réponse incomplète', reponse.model, reponse.stop_reason);
+    if (!plan) {
       return NextResponse.json({ erreur: "Nous n'avons pas pu lire ce plan." }, { status: 422 });
     }
-    const texte = reponse.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
-    const plan = lireJson(texte);
     return NextResponse.json({ plan });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) {
