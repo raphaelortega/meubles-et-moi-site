@@ -39,6 +39,11 @@ On te donne un plan (photo, scan, capture ou PDF). Décris chaque pièce comme u
 - Si l'image n'est pas un plan de logement lisible, mets lisible à false, pieces vide, et explique pourquoi dans message.
 - message : une phrase courte pour le client, par exemple ce que tu as dû estimer. Pas de chiffres inventés présentés comme sûrs.`;
 
+/** Le site n'affiche « Importer mon plan » que si la lecture est activée (clé présente) */
+export async function GET() {
+  return NextResponse.json({ actif: Boolean(process.env.ANTHROPIC_API_KEY) }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
 export async function POST(request: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
     return NextResponse.json({ erreur: "La lecture automatique des plans n'est pas encore activée." }, { status: 503 });

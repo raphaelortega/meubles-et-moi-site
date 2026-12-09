@@ -51,6 +51,18 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   const pieces = useMemo(() => planImporte ?? planLogement(typeLogement), [planImporte, typeLogement]);
   const [importOuvert, setImportOuvert] = useState(false);
   const [notePlan, setNotePlan] = useState<string | null>(null);
+  // « Importer mon plan » n'est proposé que si la lecture automatique est activée côté serveur
+  const [importActif, setImportActif] = useState(false);
+  useEffect(() => {
+    let annule = false;
+    fetch('/api/plan')
+      .then((r) => (r.ok ? r.json() : { actif: false }))
+      .then((j) => !annule && setImportActif(Boolean(j?.actif)))
+      .catch(() => undefined);
+    return () => {
+      annule = true;
+    };
+  }, []);
   const [onglet, setOnglet] = useState<'catalogue' | 'liste'>('catalogue');
   const [zone, setZone] = useState<ZoneId>('salon');
   const [brouillon, setBrouillon] = useState<Brouillon | null>(null);
@@ -153,7 +165,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
               {total} article{total > 1 ? 's' : ''}
             </span>
           </div>
-          {onPlanImporte && (
+          {onPlanImporte && (importActif || planImporte) && (
             <div className="flex items-center gap-1.5 pointer-events-auto">
               {planImporte && (
                 <button
@@ -164,13 +176,13 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                   <RotateCcw className="w-3 h-3" /> Plan type
                 </button>
               )}
-              <button
+              {importActif && <button
                 type="button"
                 onClick={() => setImportOuvert(true)}
                 className="px-3 py-1 rounded-full bg-[#C55D45] text-white text-[10px] sm:text-[11px] font-bold shadow-sm hover:bg-[#b04f39] flex items-center gap-1"
               >
                 <Upload className="w-3 h-3" /> {planImporte ? 'Changer de plan' : 'Importer mon plan'}
-              </button>
+              </button>}
             </div>
           )}
         </div>
