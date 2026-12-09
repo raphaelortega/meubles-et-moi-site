@@ -3,7 +3,8 @@
 // en seconde main au plus près de ces choix. Volontairement simple : peu d'options par meuble,
 // calquées sur les critères des annonces de seconde main (type, matière, couleur, taille),
 // pour que le client aille vite et que la liste serve directement de filtre de recherche.
-// Pas d'électroménager : les fondateurs ne le fournissent pas. Aucun prix ici (aucun tarif validé par les fondateurs).
+// Pas d'électroménager ni rien qui demande des travaux ou du perçage (étagère murale,
+// suspension, miroir à fixer, détecteur de fumée…) : les fondateurs ne le font pas. Aucun prix ici (aucun tarif validé par les fondateurs).
 // Pour ajouter un meuble : l'ajouter dans MEUBLES ; s'il doit apparaître sur le plan 3D,
 // lui donner un dessin dans lib/modeles3d.ts (même id), sinon il figure seulement dans la liste.
 
@@ -72,14 +73,19 @@ export const teinte = (libelle: string | undefined, defaut: string) => (libelle 
 const choix = (id: string, label: string, valeurs: string[], defaut = valeurs[0]): OptionMeuble => ({ id, label, type: 'choix', valeurs, defaut });
 const couleur = (id: string, label: string, valeurs: string[], defaut = valeurs[0]): OptionMeuble => ({ id, label, type: 'couleur', valeurs, defaut });
 
-// Couleurs proposées partout : les grandes familles de couleurs des sites d'annonces
-const COULEURS = ['Blanc', 'Beige', 'Marron', 'Gris', 'Noir', 'Bleu', 'Vert', 'Jaune', 'Orange', 'Rouge', 'Rose', 'Violet', 'Doré', 'Argenté'];
-const COULEURS_TEXTILE = COULEURS.filter((c) => c !== 'Doré' && c !== 'Argenté');
+// Couleurs : seulement celles qu'on trouve facilement en seconde main, par type de meuble
+// (libellés des grandes familles de couleurs des sites d'annonces).
+const C_BOIS = ['Marron', 'Beige', 'Blanc', 'Noir', 'Gris'];
+const C_METAL = ['Noir', 'Blanc', 'Argenté', 'Doré'];
+const C_CANAPE = ['Gris', 'Beige', 'Blanc', 'Noir', 'Marron', 'Bleu', 'Vert'];
+const C_TEXTILE = ['Blanc', 'Beige', 'Gris', 'Marron', 'Noir'];
+const C_LINGE = ['Blanc', 'Beige', 'Gris'];
+const C_LUMINAIRE = ['Blanc', 'Noir', 'Beige', 'Doré'];
 
 const TAILLES_LIT = ['90 × 190 (1 pers.)', '140 × 190', '160 × 200', '180 × 200'];
 const PERSONNES = ['2 personnes', '4 personnes', '6 personnes'];
 
-const couleurs = (defaut = 'Marron', valeurs = COULEURS) => couleur('couleur', 'Couleur', valeurs, defaut);
+const couleurs = (defaut = 'Marron', valeurs = C_BOIS) => couleur('couleur', 'Couleur', valeurs, defaut);
 const matiere = (valeurs: string[], defaut = valeurs[0]) => choix('matiere', 'Matière', valeurs, defaut);
 const taille = (valeurs: string[], defaut = valeurs[0], label = 'Taille') => choix('taille', label, valeurs, defaut);
 
@@ -99,28 +105,24 @@ export const MEUBLES: Meuble[] = [
       choix('places', 'Nombre de places', ['2 places', '3 places', '4 places et +'], '3 places'),
       choix('forme', 'Type', ['Droit', "D'angle", 'Convertible']),
       matiere(M_ASSISE),
-      couleurs('Gris', COULEURS_TEXTILE),
+      couleurs('Gris', C_CANAPE),
     ],
   },
-  { id: 'fauteuil', nom: 'Fauteuil', zone: 'salon', options: [matiere([...M_ASSISE, 'Rotin']), couleurs('Jaune', COULEURS_TEXTILE)] },
-  { id: 'pouf', nom: 'Pouf', zone: 'salon', options: [matiere(['Tissu', 'Cuir', 'Rotin']), couleurs('Beige', COULEURS_TEXTILE)] },
+  { id: 'fauteuil', nom: 'Fauteuil', zone: 'salon', options: [matiere([...M_ASSISE, 'Rotin']), couleurs('Beige', C_CANAPE)] },
+  { id: 'pouf', nom: 'Pouf', zone: 'salon', options: [matiere(['Tissu', 'Cuir', 'Rotin']), couleurs('Beige', C_TEXTILE)] },
   { id: 'table-basse', nom: 'Table basse', zone: 'salon', options: [choix('forme', 'Forme', ['Rectangulaire', 'Ronde']), matiere(M_TABLE), couleurs()] },
   { id: 'table-appoint', nom: "Table d'appoint", zone: 'salon', options: [matiere(M_TABLE), couleurs()] },
   { id: 'meuble-tv', nom: 'Meuble TV', zone: 'salon', options: [taille(['≈ 1 m', '≈ 1,5 m', '≈ 2 m'], '≈ 1,5 m', 'Longueur'), matiere(['Bois', 'Métal']), couleurs()] },
   { id: 'television', nom: 'Télévision', zone: 'salon', options: [taille(['32 pouces', '43 pouces', '50 pouces', '55 pouces et +'], '43 pouces', "Taille d'écran")] },
   { id: 'bibliotheque', nom: 'Bibliothèque / étagère', zone: 'salon', options: [choix('hauteur', 'Hauteur', ['Basse (≈ 1 m)', 'Haute (≈ 2 m)'], 'Haute (≈ 2 m)'), matiere(['Bois', 'Métal']), couleurs()] },
-  { id: 'etagere-murale', nom: 'Étagère murale', zone: 'salon', options: [matiere(['Bois', 'Métal']), couleurs()] },
   { id: 'buffet', nom: 'Buffet / enfilade', zone: 'salon', options: [matiere(['Bois', 'Métal']), couleurs()] },
   { id: 'console', nom: 'Console', zone: 'salon', options: [matiere(['Bois', 'Métal', 'Verre']), couleurs()] },
-  { id: 'tapis-salon', nom: 'Tapis', zone: 'salon', options: [taille(['Petit (≈ 120 × 170)', 'Moyen (≈ 160 × 230)', 'Grand (≈ 200 × 300)'], 'Moyen (≈ 160 × 230)'), couleurs('Beige', COULEURS_TEXTILE)] },
-  { id: 'lampadaire', nom: 'Lampadaire', zone: 'salon', options: [couleurs('Beige')] },
-  { id: 'lampe-poser', nom: 'Lampe à poser', zone: 'salon', options: [couleurs('Blanc')] },
-  { id: 'suspension-salon', nom: 'Suspension / plafonnier', zone: 'salon', options: [matiere(['Rotin', 'Verre', 'Métal', 'Papier / tissu']), couleurs('Beige')] },
+  { id: 'tapis-salon', nom: 'Tapis', zone: 'salon', options: [taille(['Petit (≈ 120 × 170)', 'Moyen (≈ 160 × 230)', 'Grand (≈ 200 × 300)'], 'Moyen (≈ 160 × 230)'), couleurs('Beige', C_TEXTILE)] },
+  { id: 'lampadaire', nom: 'Lampadaire', zone: 'salon', options: [couleurs('Beige', C_LUMINAIRE)] },
+  { id: 'lampe-poser', nom: 'Lampe à poser', zone: 'salon', options: [couleurs('Blanc', C_LUMINAIRE)] },
   { id: 'plante', nom: "Plante d'intérieur", zone: 'salon', options: [taille(['Petite', 'Moyenne', 'Grande'], 'Moyenne'), choix('type', 'Type', ['Naturelle', 'Artificielle'])] },
-  { id: 'miroir', nom: 'Miroir mural', zone: 'salon', options: [choix('forme', 'Forme', ['Rond', 'Rectangulaire']), couleur('cadre', 'Cadre', ['Doré', 'Noir', 'Marron', 'Blanc', 'Argenté'])] },
-  { id: 'rideaux', nom: 'Rideaux / voilages', zone: 'salon', aide: 'Indiquez le nombre de fenêtres dans « Précisions » si vous le connaissez.', options: [choix('type', 'Type', ['Voilage', 'Rideaux occultants']), couleurs('Beige', COULEURS_TEXTILE)] },
-  { id: 'coussins-plaid', nom: 'Coussins & plaid', zone: 'salon', options: [couleurs('Orange', COULEURS_TEXTILE)] },
-  { id: 'cadres', nom: 'Cadres & affiches', zone: 'salon', options: [couleur('cadre', 'Cadre', ['Noir', 'Marron', 'Blanc', 'Doré'])], quantiteDefaut: 2 },
+  { id: 'rideaux', nom: 'Rideaux / voilages', zone: 'salon', aide: 'À suspendre sur les tringles ou rails déjà en place (nous ne perçons pas). Indiquez le nombre de fenêtres dans « Précisions » si vous le connaissez.', options: [choix('type', 'Type', ['Voilage', 'Rideaux occultants']), couleurs('Beige', C_LINGE)] },
+  { id: 'coussins-plaid', nom: 'Coussins & plaid', zone: 'salon', options: [couleurs('Beige', C_CANAPE)] },
   { id: 'deco', nom: 'Objets déco (vases, bougeoirs…)', zone: 'salon', options: [] },
 
   // ----- Coin repas -----
@@ -129,9 +131,8 @@ export const MEUBLES: Meuble[] = [
     options: [choix('places', 'Nombre de places', ['2 places', '4 places', '6 places', '8 places'], '4 places'), choix('forme', 'Forme', ['Rectangulaire', 'Ronde']), matiere(M_TABLE), couleurs()],
   },
   { id: 'chaise', nom: 'Chaise', zone: 'repas', quantiteDefaut: 4, options: [matiere(['Bois', 'Métal', 'Plastique', 'Tissu', 'Rotin']), couleurs()] },
-  { id: 'tabouret-bar', nom: 'Tabouret de bar', zone: 'repas', quantiteDefaut: 2, options: [matiere(['Bois', 'Métal', 'Plastique']), couleurs('Noir')] },
+  { id: 'tabouret-bar', nom: 'Tabouret de bar', zone: 'repas', quantiteDefaut: 2, options: [matiere(['Bois', 'Métal', 'Plastique']), couleurs('Noir', C_METAL)] },
   { id: 'banc', nom: 'Banc', zone: 'repas', options: [matiere(['Bois', 'Métal']), couleurs()] },
-  { id: 'suspension-repas', nom: 'Suspension au-dessus de la table', zone: 'repas', options: [matiere(['Rotin', 'Verre', 'Métal', 'Papier / tissu'], 'Métal'), couleurs('Noir')] },
   { id: 'vaisselier', nom: 'Vaisselier / meuble haut', zone: 'repas', options: [matiere(['Bois', 'Métal']), couleurs()] },
 
   // ----- Cuisine (pas d'électroménager) -----
@@ -142,37 +143,34 @@ export const MEUBLES: Meuble[] = [
   { id: 'lit', nom: 'Lit', zone: 'chambre', options: [taille(TAILLES_LIT, '140 × 190'), matiere(['Bois', 'Métal', 'Tissu']), couleurs()] },
   { id: 'matelas', nom: 'Matelas', zone: 'chambre', options: [taille(TAILLES_LIT, '140 × 190')] },
   { id: 'sommier', nom: 'Sommier', zone: 'chambre', options: [taille(TAILLES_LIT, '140 × 190')] },
-  { id: 'linge-lit', nom: 'Linge de lit (couette, oreillers, housses)', zone: 'chambre', options: [taille(TAILLES_LIT, '140 × 190'), couleurs('Blanc', COULEURS_TEXTILE)] },
+  { id: 'linge-lit', nom: 'Linge de lit (couette, oreillers, housses)', zone: 'chambre', options: [taille(TAILLES_LIT, '140 × 190'), couleurs('Blanc', C_LINGE)] },
   { id: 'chevet', nom: 'Table de chevet', zone: 'chambre', quantiteDefaut: 2, options: [matiere(M_BOIS), couleurs()] },
-  { id: 'lampe-chevet', nom: 'Lampe de chevet', zone: 'chambre', quantiteDefaut: 2, options: [couleurs('Doré')] },
+  { id: 'lampe-chevet', nom: 'Lampe de chevet', zone: 'chambre', quantiteDefaut: 2, options: [couleurs('Doré', C_LUMINAIRE)] },
   { id: 'armoire', nom: 'Armoire / penderie', zone: 'chambre', options: [taille(['2 portes (≈ 1 m)', '3 portes (≈ 1,5 m)', 'Dressing ouvert']), matiere(['Bois', 'Métal']), couleurs('Blanc')] },
   { id: 'commode', nom: 'Commode', zone: 'chambre', options: [matiere(M_BOIS), couleurs()] },
-  { id: 'portant', nom: 'Portant à vêtements', zone: 'chambre', options: [couleurs('Noir', ['Noir', 'Marron', 'Doré', 'Argenté'])] },
+  { id: 'portant', nom: 'Portant à vêtements', zone: 'chambre', options: [couleurs('Noir', C_METAL)] },
   { id: 'miroir-pied', nom: 'Miroir sur pied', zone: 'chambre', options: [couleur('cadre', 'Cadre', ['Marron', 'Noir', 'Doré', 'Blanc'])] },
   { id: 'coiffeuse', nom: 'Coiffeuse', zone: 'chambre', options: [couleurs('Blanc')] },
-  { id: 'tapis-chambre', nom: 'Tapis de chambre', zone: 'chambre', options: [taille(['Descente de lit (≈ 60 × 110)', 'Moyen (≈ 160 × 230)'], 'Moyen (≈ 160 × 230)'), couleurs('Beige', COULEURS_TEXTILE)] },
-  { id: 'rideaux-occultants', nom: 'Rideaux occultants', zone: 'chambre', options: [couleurs('Gris', COULEURS_TEXTILE)] },
+  { id: 'tapis-chambre', nom: 'Tapis de chambre', zone: 'chambre', options: [taille(['Descente de lit (≈ 60 × 110)', 'Moyen (≈ 160 × 230)'], 'Moyen (≈ 160 × 230)'), couleurs('Beige', C_TEXTILE)] },
+  { id: 'rideaux-occultants', nom: 'Rideaux occultants', zone: 'chambre', aide: 'À suspendre sur les tringles ou rails déjà en place (nous ne perçons pas).', options: [couleurs('Gris', C_LINGE)] },
   { id: 'lit-parapluie', nom: 'Lit bébé / parapluie', zone: 'chambre', options: [] },
 
   // ----- Bureau -----
   { id: 'bureau', nom: 'Bureau', zone: 'bureau', options: [taille(['Compact (≈ 1 m)', 'Standard (≈ 1,2 m)', 'Grand (≈ 1,4 m)'], 'Standard (≈ 1,2 m)'), matiere(['Bois', 'Métal', 'Verre']), couleurs()] },
   { id: 'chaise-bureau', nom: 'Chaise de bureau', zone: 'bureau', options: [couleurs('Noir', ['Noir', 'Gris', 'Blanc', 'Beige', 'Marron'])] },
-  { id: 'lampe-bureau', nom: 'Lampe de bureau', zone: 'bureau', options: [couleurs('Noir')] },
+  { id: 'lampe-bureau', nom: 'Lampe de bureau', zone: 'bureau', options: [couleurs('Noir', C_LUMINAIRE)] },
   { id: 'caisson', nom: 'Caisson de rangement', zone: 'bureau', options: [couleurs('Blanc')] },
   { id: 'etagere-bureau', nom: 'Étagère de bureau', zone: 'bureau', options: [matiere(['Bois', 'Métal']), couleurs()] },
 
   // ----- Salle de bains -----
-  { id: 'meuble-vasque', nom: 'Meuble sous-vasque', zone: 'sdb', options: [couleurs('Blanc', ['Blanc', 'Marron', 'Beige', 'Gris', 'Noir'])] },
-  { id: 'colonne-sdb', nom: 'Colonne / étagère de rangement', zone: 'sdb', options: [couleurs('Beige', ['Blanc', 'Marron', 'Beige', 'Gris', 'Noir'])] },
-  { id: 'miroir-sdb', nom: 'Miroir de salle de bains', zone: 'sdb', options: [choix('forme', 'Forme', ['Rond', 'Rectangulaire'])] },
+  { id: 'colonne-sdb', nom: 'Colonne / étagère de rangement', zone: 'sdb', options: [couleurs('Beige', C_BOIS)] },
   { id: 'panier-linge', nom: 'Panier à linge', zone: 'sdb', options: [couleurs('Beige', ['Beige', 'Marron', 'Blanc', 'Gris'])] },
-  { id: 'tapis-bain', nom: 'Tapis de bain', zone: 'sdb', options: [couleurs('Blanc', COULEURS_TEXTILE)] },
+  { id: 'tapis-bain', nom: 'Tapis de bain', zone: 'sdb', options: [couleurs('Blanc', C_LINGE)] },
   { id: 'etendoir', nom: 'Étendoir à linge', zone: 'sdb', options: [] },
 
   // ----- Entrée -----
   { id: 'meuble-chaussures', nom: 'Meuble à chaussures', zone: 'entree', options: [matiere(['Bois', 'Métal']), couleurs('Blanc')] },
-  { id: 'porte-manteau', nom: 'Porte-manteau', zone: 'entree', options: [choix('type', 'Type', ['Sur pied', 'Mural (patères)']), couleurs()] },
-  { id: 'miroir-entree', nom: "Miroir d'entrée", zone: 'entree', options: [choix('forme', 'Forme', ['Rond', 'Rectangulaire']), couleur('cadre', 'Cadre', ['Doré', 'Noir', 'Marron', 'Argenté'])] },
+  { id: 'porte-manteau', nom: 'Porte-manteau sur pied', zone: 'entree', options: [couleurs()] },
   { id: 'vide-poche', nom: 'Vide-poche & boîte à clés', zone: 'entree', options: [] },
 
   // ----- Linge & maison (listés, pas dessinés sur le plan) -----
@@ -184,7 +182,6 @@ export const MEUBLES: Meuble[] = [
   { id: 'linge-toilette', nom: 'Linge de toilette (serviettes)', zone: 'maison', options: [choix('personnes', 'Pour', PERSONNES, '2 personnes')] },
   { id: 'oreillers-couettes', nom: 'Couettes & oreillers supplémentaires', zone: 'maison', options: [taille(TAILLES_LIT, '140 × 190')] },
   { id: 'kit-entretien', nom: "Kit d'entretien (balai, serpillière, seau)", zone: 'maison', options: [] },
-  { id: 'detecteur-fumee', nom: 'Détecteur de fumée', zone: 'maison', options: [] },
   { id: 'boite-outils', nom: 'Petite boîte à outils', zone: 'maison', options: [] },
 ];
 
@@ -214,7 +211,7 @@ export const MINIMUM_MEUBLE: { id: string; parChambre?: boolean; quantite?: numb
   { id: 'table-manger' },
   { id: 'chaise', quantite: 4 },
   { id: 'bibliotheque' },
-  { id: 'suspension-salon' },
+  { id: 'lampadaire' },
   { id: 'lampe-chevet', parChambre: true, quantite: 2 },
   { id: 'kit-entretien' },
 ];

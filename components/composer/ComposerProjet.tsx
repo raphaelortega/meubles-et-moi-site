@@ -3,19 +3,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info,
-  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, ShieldAlert, Sparkles,
+  X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info, Upload, RotateCcw,
+  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles,
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
-import { ArticleProjet, planLogement, pieceParDefaut } from '@/lib/plan3d';
+import { ArticleProjet, Piece3D, planLogement, pieceParDefaut } from '@/lib/plan3d';
 import { aUnDessin } from '@/lib/modeles3d';
 import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPlan, ajouterMinimumLegal } from '@/lib/projet';
 import { Plan3D, Vignette } from './Plan3D';
+import { ImportPlan } from './ImportPlan';
 
 const ICONES: Record<string, React.ElementType> = {
   vaisselle: Utensils, couverts: Utensils, ustensiles: Utensils, 'verres-tasses': GlassWater,
   'linge-cuisine': Shirt, 'linge-toilette': Shirt, 'oreillers-couettes': BedDouble,
-  'kit-entretien': SprayCan, 'detecteur-fumee': ShieldAlert, 'boite-outils': Wrench,
+  'kit-entretien': SprayCan, 'boite-outils': Wrench,
 };
 
 const IconeMeuble: React.FC<{ id: string; options: Record<string, string>; className: string }> = ({ id, options, className }) => {
@@ -41,10 +42,15 @@ interface ComposerProjetProps {
   typeLogement: string;
   articles: ArticleProjet[];
   onChange: (articles: ArticleProjet[]) => void;
+  /** Plan reproduit à partir du plan envoyé par le client (sinon : plan type du logement) */
+  planImporte?: Piece3D[] | null;
+  onPlanImporte?: (pieces: Piece3D[] | null) => void;
 }
 
-export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange }) => {
-  const pieces = useMemo(() => planLogement(typeLogement), [typeLogement]);
+export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange, planImporte, onPlanImporte }) => {
+  const pieces = useMemo(() => planImporte ?? planLogement(typeLogement), [planImporte, typeLogement]);
+  const [importOuvert, setImportOuvert] = useState(false);
+  const [notePlan, setNotePlan] = useState<string | null>(null);
   const [onglet, setOnglet] = useState<'catalogue' | 'liste'>('catalogue');
   const [zone, setZone] = useState<ZoneId>('salon');
   const [brouillon, setBrouillon] = useState<Brouillon | null>(null);
@@ -117,8 +123,19 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
 
   return (
     <div className="relative flex flex-col lg:flex-row h-full min-h-0 min-w-0 overflow-hidden bg-white">
+      {importOuvert && onPlanImporte && (
+        <ImportPlan
+          onFermer={() => setImportOuvert(false)}
+          onPlan={(p, texte) => {
+            onPlanImporte(p);
+            setImportOuvert(false);
+            signaler([], `Plan reproduit : ${p.length} pièce${p.length > 1 ? 's' : ''}`);
+            if (texte) setNotePlan(texte);
+          }}
+        />
+      )}
       {/* Plan 3D */}
-      <div className="relative shrink-0 h-[34vh] sm:h-[38vh] lg:h-auto lg:w-[56%] bg-gradient-to-b from-[#F3EEE6] to-[#FAF8F5] border-b lg:border-b-0 lg:border-r border-stone-200/80">
+      <div className="relative shrink-0 h-[32vh] sm:h-[38vh] lg:h-auto lg:w-[56%] bg-gradient-to-b from-[#F3EEE6] to-[#FAF8F5] border-b lg:border-b-0 lg:border-r border-stone-200/80">
         <Plan3D
           pieces={pieces}
           articles={articles}
@@ -127,13 +144,35 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           onSelect={ouvrirExistant}
           className="absolute inset-0 w-full h-full p-2 sm:p-4"
         />
-        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 pointer-events-none">
-          <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide text-[#063B39] border border-black/5">
-            Illustration de votre aménagement
-          </span>
-          <span className="px-2.5 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold">
-            {total} article{total > 1 ? 's' : ''}
-          </span>
+        <div className="absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-1.5 pointer-events-none">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide text-[#063B39] border border-black/5">
+              {planImporte ? 'Votre plan, reproduit' : 'Illustration de votre aménagement'}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold">
+              {total} article{total > 1 ? 's' : ''}
+            </span>
+          </div>
+          {onPlanImporte && (
+            <div className="flex items-center gap-1.5 pointer-events-auto">
+              {planImporte && (
+                <button
+                  type="button"
+                  onClick={() => onPlanImporte(null)}
+                  className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur border border-black/5 text-[10px] sm:text-[11px] font-bold text-[#063B39]/70 hover:text-[#063B39] flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" /> Plan type
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setImportOuvert(true)}
+                className="px-3 py-1 rounded-full bg-[#C55D45] text-white text-[10px] sm:text-[11px] font-bold shadow-sm hover:bg-[#b04f39] flex items-center gap-1"
+              >
+                <Upload className="w-3 h-3" /> {planImporte ? 'Changer de plan' : 'Importer mon plan'}
+              </button>
+            </div>
+          )}
         </div>
         <AnimatePresence>
           {message && (
@@ -148,6 +187,15 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
             </motion.div>
           )}
         </AnimatePresence>
+        {planImporte && notePlan && (
+          <div className="absolute top-[4.75rem] sm:top-11 left-3 right-3 sm:right-auto sm:max-w-sm flex items-start gap-2 px-3 py-2 rounded-2xl bg-white/95 backdrop-blur border border-black/5 shadow-sm text-[11px] text-[#063B39]/75 leading-snug">
+            <Info className="w-3.5 h-3.5 shrink-0 mt-px text-[#C55D45]" />
+            <span className="flex-1">{notePlan}</span>
+            <button type="button" onClick={() => setNotePlan(null)} aria-label="Masquer" className="shrink-0 text-[#063B39]/50 hover:text-[#063B39]">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         <p className="hidden lg:block absolute bottom-3 left-4 right-4 text-[11px] text-[#063B39]/55 leading-snug pointer-events-none">
           Dessin indicatif. Vos meubles sont ensuite chinés en seconde main au plus près de vos choix : ils seront forcément un peu différents.
           Cliquez sur un meuble pour le modifier.
@@ -178,19 +226,19 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         </div>
 
         {onglet === 'catalogue' ? (
-          <div className="flex-1 min-h-0 min-w-0 flex flex-col">
+          <div className="flex-1 min-h-0 min-w-0 overflow-y-auto lg:overflow-visible lg:flex lg:flex-col">
             <div className="shrink-0 px-4 sm:px-5 py-3 space-y-3">
               <button
                 type="button"
                 onClick={minimumLegal}
-                className="w-full text-left p-3 rounded-2xl border border-[#C55D45]/25 bg-[#C55D45]/[0.06] hover:bg-[#C55D45]/10 transition-colors flex items-start gap-3"
+                className="w-full text-left p-3 rounded-2xl border border-[#C55D45]/25 bg-[#C55D45]/[0.06] hover:bg-[#C55D45]/10 transition-colors flex items-center sm:items-start gap-3"
               >
                 <span className="w-8 h-8 shrink-0 rounded-full bg-[#C55D45] text-white flex items-center justify-center">
                   <Wand2 className="w-4 h-4" />
                 </span>
                 <span>
                   <span className="block text-xs sm:text-sm font-bold text-[#063B39]">Ajouter la liste minimale pour louer meublé</span>
-                  <span className="block text-[11px] text-[#063B39]/65 leading-snug">Le mobilier exigé par le décret n° 2015-981 (hors électroménager), pour chaque chambre. Vous ajustez ensuite.</span>
+                  <span className="hidden sm:block text-[11px] text-[#063B39]/65 leading-snug">Le mobilier exigé par le décret n° 2015-981 (hors électroménager), pour chaque chambre. Vous ajustez ensuite.</span>
                 </span>
               </button>
               <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -206,7 +254,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                 ))}
               </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 pb-4">
+            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-4 sm:px-5 pb-4">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {meublesZone.map((m) => {
                   const n = compte(m.id);

@@ -15,7 +15,7 @@ export interface ArticleProjet {
   precisions: string;
 }
 
-export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree';
+export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree' | 'autre';
 interface Fenetre { mur: 'nord' | 'ouest'; centre: number; largeur: number }
 export interface Piece3D { id: string; type: TypePiece; nom: string; x: number; y: number; w: number; d: number; fenetres: Fenetre[] }
 

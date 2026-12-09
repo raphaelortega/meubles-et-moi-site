@@ -16,11 +16,13 @@ import { submitLead } from '@/lib/supabase';
 import { getAttributionSummary } from '@/lib/attribution';
 import { LeadFormData } from '@/types';
 import { ComposerProjet } from '@/components/composer/ComposerProjet';
-import { ArticleProjet, planLogement } from '@/lib/plan3d';
+import { ArticleProjet, Piece3D, planLogement } from '@/lib/plan3d';
+import { decrirePlan, relirePlan } from '@/lib/planImporte';
 import { formaterListe, nettoyerListe, nombreArticles } from '@/lib/projet';
 
 // Liste de meubles en cours, gardée dans le navigateur du visiteur pour ne pas la perdre en fermant la fenêtre
 const CLE_PROJET = 'mm_projet_meubles';
+const CLE_PLAN = 'mm_plan_importe';
 const ETAPES = ['Logement', 'Meubles', 'Coordonnées'] as const;
 
 // Correspondance surface → type de logement (aucun prix : aucun tarif n'est validé par les fondateurs)
@@ -151,6 +153,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 
   const [etape, setEtape] = useState<1 | 2 | 3>(1);
   const [articles, setArticles] = useState<ArticleProjet[]>([]);
+  const [planImporte, setPlanImporte] = useState<Piece3D[] | null>(null);
   const projetCharge = useRef(false);
 
   useEffect(() => {
@@ -159,6 +162,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       if (brut) {
         setArticles(nettoyerListe(JSON.parse(brut)));
       }
+      const plan = window.localStorage.getItem(CLE_PLAN);
+      if (plan) setPlanImporte(relirePlan(JSON.parse(plan)));
     } catch {
       // stockage indisponible : la liste vaut pour la visite en cours
     }
@@ -169,10 +174,12 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     if (!projetCharge.current) return;
     try {
       window.localStorage.setItem(CLE_PROJET, JSON.stringify(articles));
+      if (planImporte) window.localStorage.setItem(CLE_PLAN, JSON.stringify(planImporte));
+      else window.localStorage.removeItem(CLE_PLAN);
     } catch {
       // ignore
     }
-  }, [articles]);
+  }, [articles, planImporte]);
 
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -194,7 +201,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   }, [success]);
 
   const currentTier = getTrancheLogement(surface);
-  const piecesPlan = React.useMemo(() => planLogement(currentTier.typeLabel), [currentTier.typeLabel]);
+  const piecesPlan = React.useMemo(() => planImporte ?? planLogement(currentTier.typeLabel), [planImporte, currentTier.typeLabel]);
   const totalArticles = nombreArticles(articles);
 
   useEffect(() => {
@@ -278,7 +285,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       email: formData.email.trim(),
       quartier_ville: formData.ville.trim() || 'Lyon',
       connu_par: formData.connu_par || 'Non renseigné',
-      liste_meubles: formaterListe(articles, piecesPlan),
+      liste_meubles: (planImporte ? `PLAN ENVOYÉ PAR LE CLIENT (reproduction approximative) : ${decrirePlan(planImporte)}\n\n` : '') + formaterListe(articles, piecesPlan),
       nombre_articles: totalArticles,
     };
 
@@ -411,6 +418,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
       if (hasSuccess) {
         setSuccess(true);
         setArticles([]);
+        setPlanImporte(null);
         setEtape(1);
         if (typeof window !== 'undefined' && window.fbq) {
           leadTrackedRef.current = true;
@@ -548,7 +556,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                   {indicateur}
                 </div>
                 <div className="flex-1 min-h-0 min-w-0">
-                  <ComposerProjet typeLogement={currentTier.typeLabel} articles={articles} onChange={setArticles} />
+                  <ComposerProjet typeLogement={currentTier.typeLabel} articles={articles} onChange={setArticles} planImporte={planImporte} onPlanImporte={setPlanImporte} />
                 </div>
                 <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-stone-200/80 flex items-center justify-between gap-3 bg-white">
                   <button
