@@ -1,7 +1,8 @@
 // « Importer mon plan » : lit le plan d'appartement envoyé par le client (image ou PDF) avec l'API Claude
 // et renvoie les pièces sous forme de rectangles (voir lib/planImporte.ts).
 // Accès au modèle : sur Vercel, par Vercel AI Gateway avec le jeton OIDC du projet (facturé sur le compte
-// Vercel, aucune clé à gérer). Si ANTHROPIC_API_KEY est renseignée, appel direct à l'API Anthropic à la place.
+// Vercel, aucune clé à gérer). Claude en priorité ; si le compte n'y a pas accès (crédit gratuit), un modèle
+// Google ou OpenAI accessible. Si ANTHROPIC_API_KEY est renseignée, appel direct à l'API Anthropic à la place.
 // Hors Vercel et sans clé, la route répond 503 et le bouton n'est pas affiché.
 // Le fichier n'est ni stocké ni joint à la demande de devis.
 import { NextResponse } from 'next/server';
@@ -44,15 +45,75 @@ On te donne un plan (photo, scan, capture ou PDF). Décris chaque pièce comme u
 
 const lectureActive = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.VERCEL);
 
+const GATEWAY = 'https://ai-gateway.vercel.sh';
+
+/** Modèles préférés pour lire un plan, du plus précis au moins cher */
+const PREFERES = ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5'];
+// Seuls ces fournisseurs sont cités dans la politique de confidentialité : ne pas en ajouter sans la mettre à jour
+const FOURNISSEURS = ['anthropic', 'google', 'openai'];
+
+type ModeleCatalogue = {
+  id: string;
+  type?: string;
+  tags?: string[];
+  modalities?: { input?: string[] };
+  model_eligibility?: { status?: string };
+};
+
+let cacheEligibles: { quand: number; ids: ModeleCatalogue[] } | null = null;
+
 /**
- * Client Claude : API Anthropic si une clé est fournie, sinon Vercel AI Gateway (jeton OIDC du projet).
- * Sur la Gateway, les modèles sont essayés dans l'ordre : le crédit gratuit de Vercel ne donne pas accès
- * à tous les modèles (erreur 403), on passe alors au suivant.
+ * Modèles que le compte Vercel a le droit d'utiliser (le crédit gratuit n'ouvre pas tous les modèles).
+ * Renvoie null si la liste n'a pas pu être lue.
  */
-async function clientClaude(): Promise<{ client: Anthropic; modeles: string[] }> {
-  if (process.env.ANTHROPIC_API_KEY) return { client: new Anthropic(), modeles: ['claude-opus-5-5'] };
-  const client = new Anthropic({ apiKey: await getVercelOidcToken(), baseURL: 'https://ai-gateway.vercel.sh' });
-  return { client, modeles: ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5'] };
+async function modelesEligibles(jeton: string): Promise<ModeleCatalogue[] | null> {
+  if (cacheEligibles && Date.now() - cacheEligibles.quand < 10 * 60 * 1000) return cacheEligibles.ids;
+  try {
+    const r = await fetch(`${GATEWAY}/v1/models?include_availability`, {
+      headers: { Authorization: `Bearer ${jeton}` },
+      cache: 'no-store',
+    });
+    if (!r.ok) {
+      console.warn('Lecture du plan : catalogue illisible', r.status);
+      return null;
+    }
+    const corps = (await r.json()) as { data?: ModeleCatalogue[] };
+    const ids = (corps.data ?? []).filter((m) => m.type === 'language' && m.model_eligibility?.status === 'eligible');
+    cacheEligibles = { quand: Date.now(), ids };
+    return ids;
+  } catch (e) {
+    console.warn('Lecture du plan : catalogue illisible', e);
+    return null;
+  }
+}
+
+/** Ordre d'essai des modèles : les préférés s'ils sont accessibles, puis les autres modèles capables de lire le fichier */
+function ordreModeles(eligibles: ModeleCatalogue[] | null, estPdf: boolean): string[] {
+  if (!eligibles) return PREFERES;
+  const litLeFichier = (m: ModeleCatalogue) => {
+    const entrees = m.modalities?.input ?? [];
+    const tags = m.tags ?? [];
+    const image = entrees.includes('image') || tags.includes('vision');
+    return estPdf ? image && (entrees.includes('pdf') || tags.includes('file-input')) : image;
+  };
+  const ok = eligibles.filter((m) => litLeFichier(m) && FOURNISSEURS.includes(m.id.split('/')[0]) && !/batch|fast|image/i.test(m.id));
+  const rang = (id: string) => {
+    const p = PREFERES.indexOf(id);
+    if (p >= 0) return p;
+    const f = FOURNISSEURS.indexOf(id.split('/')[0]);
+    // Petites versions (lite, mini, nano) en dernier recours pour chaque fournisseur
+    return 10 + f + (/-(lite|mini|nano)\b/i.test(id) ? 0.5 : 0);
+  };
+  const ids = ok.map((m) => m.id).sort((a, b) => rang(a) - rang(b) || b.localeCompare(a));
+  console.info('Lecture du plan : modèles accessibles', ids.slice(0, 12).join(', ') || 'aucun');
+  return ids.length ? ids.slice(0, 4) : PREFERES;
+}
+
+/** Extrait l'objet JSON d'une réponse texte (au cas où le modèle ajoute du texte autour) */
+function lireJson(texte: string): PlanLu {
+  const debut = texte.indexOf('{');
+  const fin = texte.lastIndexOf('}');
+  return JSON.parse(debut >= 0 && fin > debut ? texte.slice(debut, fin + 1) : texte) as PlanLu;
 }
 
 /** Le site n'affiche « Importer mon plan » que si la lecture est activée (clé présente) */
@@ -91,36 +152,64 @@ export async function POST(request: Request) {
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: donnees } }
     : { type: 'image', source: { type: 'base64', media_type: type as TypeImage, data: donnees } };
 
+  const contenu: Anthropic.ContentBlockParam[] = [fichier, { type: 'text', text: 'Voici le plan du logement. Décris ses pièces.' }];
+  const format = { type: 'json_schema' as const, schema: SCHEMA_PLAN as unknown as Record<string, unknown> };
+
   try {
-    const { client, modeles } = await clientClaude();
+    let client: Anthropic;
+    let modeles: string[];
+    if (process.env.ANTHROPIC_API_KEY) {
+      client = new Anthropic();
+      modeles = ['claude-opus-5-5'];
+    } else {
+      const jeton = await getVercelOidcToken();
+      client = new Anthropic({ apiKey: jeton, baseURL: GATEWAY });
+      modeles = ordreModeles(await modelesEligibles(jeton), estPdf);
+    }
+
     let reponse: Anthropic.Message | null = null;
-    for (let i = 0; i < modeles.length; i++) {
+    for (let i = 0; i < modeles.length && !reponse; i++) {
       const modele = modeles[i];
+      const claude = modele.startsWith('anthropic/') || modele.startsWith('claude-');
       try {
         reponse = await client.messages.create({
           model: modele,
           max_tokens: 16000,
-          output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA_PLAN as unknown as Record<string, unknown> } },
+          output_config: claude ? { effort: 'medium', format } : { format },
           system: CONSIGNES,
-          messages: [{ role: 'user', content: [fichier, { type: 'text', text: 'Voici le plan du logement. Décris ses pièces.' }] }],
+          messages: [{ role: 'user', content: contenu }],
         });
-        break;
       } catch (e) {
-        // Modèle non accessible avec ce compte : on essaie le suivant
-        if (e instanceof Anthropic.PermissionDeniedError && i < modeles.length - 1) {
-          console.warn('Lecture du plan : modèle refusé', modele, e.message);
-          continue;
+        const dernier = i === modeles.length - 1;
+        if (e instanceof Anthropic.BadRequestError && !claude) {
+          // Format structuré non pris en charge par ce modèle : on redemande le JSON dans la consigne
+          console.warn('Lecture du plan : format refusé', modele, e.message);
+          try {
+            reponse = await client.messages.create({
+              model: modele,
+              max_tokens: 16000,
+              system: `${CONSIGNES}\n\nRéponds uniquement avec un objet JSON conforme à ce schéma, sans texte autour :\n${JSON.stringify(SCHEMA_PLAN)}`,
+              messages: [{ role: 'user', content: contenu }],
+            });
+            continue;
+          } catch (e2) {
+            if (dernier) throw e2;
+            console.warn('Lecture du plan : échec', modele, e2 instanceof Error ? e2.message : e2);
+            continue;
+          }
         }
-        throw e;
+        if (dernier || !(e instanceof Anthropic.APIError) || e instanceof Anthropic.RateLimitError) throw e;
+        console.warn('Lecture du plan : modèle refusé', modele, e.status, e.message);
       }
     }
     if (!reponse) throw new Error('Aucun modèle disponible');
+    console.info('Lecture du plan : lu avec', reponse.model, reponse.usage.input_tokens, reponse.usage.output_tokens);
 
     if (reponse.stop_reason === 'refusal' || reponse.stop_reason === 'max_tokens') {
       return NextResponse.json({ erreur: "Nous n'avons pas pu lire ce plan." }, { status: 422 });
     }
     const texte = reponse.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
-    const plan = JSON.parse(texte) as PlanLu;
+    const plan = lireJson(texte);
     return NextResponse.json({ plan });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) {

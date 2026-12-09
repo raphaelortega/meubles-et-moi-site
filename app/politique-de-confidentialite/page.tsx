@@ -90,7 +90,7 @@ export default function PolitiqueConfidentialitePage() {
         </p>
         <p>
           <strong>Plan de votre logement :</strong> si vous utilisez « Importer mon plan », le fichier (image ou PDF) est
-          envoyé, par l’intermédiaire de notre hébergeur Vercel, à Anthropic, une société américaine, dont le service d’analyse lit le plan pour en déduire les pièces et
+          envoyé, par l’intermédiaire de notre hébergeur Vercel, à un fournisseur d’intelligence artificielle (Anthropic, ou à défaut Google ou OpenAI), sociétés américaines, dont le service d’analyse lit le plan pour en déduire les pièces et
           leurs dimensions approximatives. Le fichier n’est pas conservé par Meubles&amp;moi et n’est pas joint à votre
           demande. Seule la liste des pièces reproduites (noms et dimensions approximatives) est gardée dans votre navigateur,
           puis envoyée avec votre demande si vous la validez. Évitez d’importer un plan qui comporte votre nom ou votre adresse.
@@ -130,7 +130,7 @@ export default function PolitiqueConfidentialitePage() {
         <ul className="list-disc pl-5 space-y-1">
           <li>Formspree, qui achemine les demandes d’estimation (section 1) ;</li>
           <li>Vercel Inc., qui héberge le site et fournit la mesure d’audience et de performance (section 2) ;</li>
-          <li>Anthropic, uniquement si vous importez le plan de votre logement (section 3) ;</li>
+          <li>Anthropic, Google ou OpenAI, uniquement si vous importez le plan de votre logement (section 3) ;</li>
           <li>Meta Platforms, uniquement si vous acceptez le pixel Meta (section 4) ;</li>
           <li>Google, pour le chargement des polices de caractères (section 5).</li>
         </ul>

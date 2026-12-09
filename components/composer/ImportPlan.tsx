@@ -161,7 +161,7 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ onFermer, onPlan }) => {
         )}
 
         <p className="mt-4 text-[11px] text-[#063B39]/55 leading-relaxed">
-          La reproduction est approximative et sert seulement d’illustration. Pour la lire, le plan est transmis à notre prestataire d’analyse (Anthropic) ; il n’est pas conservé par Meubles&amp;moi. Détails dans la{' '}
+          La reproduction est approximative et sert seulement d’illustration. Pour la lire, le plan est transmis à un prestataire d’analyse par intelligence artificielle ; il n’est pas conservé par Meubles&amp;moi. Détails dans la{' '}
           <a href="/politique-de-confidentialite" target="_blank" className="underline underline-offset-2">politique de confidentialité</a>.
         </p>
 
