@@ -419,11 +419,14 @@ function composer(s: Salle, instances: Instance[]) {
   if (type === 'studio') construireCuisine(s, instances, w - 3.15, 3.05, true).forEach((i) => reste.delete(i));
   if (type === 'sdb') construireSdb(s, instances).forEach((i) => reste.delete(i));
 
-  // chambre (ou coin nuit du studio)
-  if (type === 'chambre' || type === 'studio') {
+  // coin nuit : studio, ou séjour qui reçoit le lit quand le logement n'a pas de chambre (plan importé)
+  const coinNuit = type === 'studio' || (type === 'sejour' && instances.some((i) => i.article.meubleId === 'lit'));
+
+  // chambre (ou coin nuit)
+  if (type === 'chambre' || coinNuit) {
     const lit = prendre('lit');
     if (lit) {
-      const cy = type === 'studio' ? 1.3 : d / 2;
+      const cy = coinNuit ? 1.3 : d / 2;
       const pl = lit.article.options.type === 'Lit escamotable' ? s.contreUnMur(lit.article, lit.m) : s.essayer(lit.article, lit.m, [s.ouest(lit.m, cy), s.nord(lit.m, w / 2)]);
       if (!pl) s.nonDessines.push(lit.article.uid);
       if (pl) {
@@ -445,7 +448,7 @@ function composer(s: Salle, instances: Instance[]) {
 
   // salon et coin repas
   if (type === 'sejour' || type === 'studio') {
-    const cySalon = type === 'studio' ? 3.65 : Math.min(1.75, d / 2 - 0.4);
+    const cySalon = type === 'studio' ? 3.65 : coinNuit ? Math.min(d - 1.1, Math.max(3.1, d / 2 + 0.8)) : Math.min(1.75, d / 2 - 0.4);
     const canape = prendre('canape');
     let xSalon = M + 0.95;
     if (canape) {

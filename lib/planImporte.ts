@@ -9,6 +9,8 @@ export const MURS_LUS = ['haut', 'bas', 'gauche', 'droite'] as const;
 
 export interface PieceLue {
   nom: string;
+  /** Ce qui, sur le plan, permet de dire de quelle pièce il s'agit (texte écrit, équipements dessinés) */
+  indices?: string;
   type: TypeLu;
   /** Coin haut gauche de la pièce, en mètres, depuis le coin haut gauche du logement */
   x: number;
@@ -19,6 +21,8 @@ export interface PieceLue {
 }
 
 export interface PlanLu {
+  /** Relevé de tout ce qui est écrit et dessiné sur le plan, fait avant de découper les pièces */
+  releve?: string;
   lisible: boolean;
   message: string;
   pieces: PieceLue[];
@@ -28,8 +32,13 @@ export interface PlanLu {
 export const SCHEMA_PLAN = {
   type: 'object',
   additionalProperties: false,
-  required: ['lisible', 'message', 'pieces'],
+  required: ['releve', 'lisible', 'message', 'pieces'],
   properties: {
+    releve: {
+      type: 'string',
+      description:
+        "À remplir en premier. Relevé complet du plan : chaque texte écrit (noms de pièces, surfaces en m², cotes), chaque équipement dessiné (évier, plaques, plan de travail, frigo, baignoire, douche, lavabo, WC, placards) avec sa position, les portes et fenêtres, et l'échelle déduite.",
+    },
     lisible: { type: 'boolean', description: "false si l'image n'est pas un plan de logement exploitable" },
     message: { type: 'string', description: 'Une phrase courte en français pour le client (limites de la lecture, pièces ignorées…)' },
     pieces: {
@@ -37,9 +46,10 @@ export const SCHEMA_PLAN = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['nom', 'type', 'x', 'y', 'largeur', 'profondeur', 'fenetres'],
+        required: ['nom', 'indices', 'type', 'x', 'y', 'largeur', 'profondeur', 'fenetres'],
         properties: {
           nom: { type: 'string' },
+          indices: { type: 'string', description: 'Texte écrit et équipements dessinés qui justifient le type de la pièce' },
           type: { type: 'string', enum: [...TYPES_LUS] },
           x: { type: 'number' },
           y: { type: 'number' },

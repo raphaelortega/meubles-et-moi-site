@@ -32,14 +32,21 @@ function tropDAppels(ip: string): boolean {
 }
 
 const CONSIGNES = `Tu lis des plans d'appartements pour Meubles&moi, qui meuble des logements loués meublés.
-On te donne un plan (photo, scan, capture ou PDF). Décris chaque pièce comme un rectangle aligné sur les axes de l'image :
-- Repère : origine au coin haut gauche du logement, x vers la droite, y vers le bas, en mètres.
-- Utilise les cotes et surfaces écrites sur le plan quand il y en a. Sinon, estime l'échelle avec une porte standard (≈ 0,80 m) ou une surface indiquée.
-- Les rectangles se touchent comme sur le plan et ne se chevauchent pas. Une pièce en L devient deux rectangles portant le même nom.
-- Types : sejour (séjour, salon, pièce de vie, cuisine ouverte comprise si elle n'est pas séparable), cuisine (cuisine séparée ou coin cuisine nettement délimité), chambre, sdb (salle de bains ou salle d'eau), wc, entree, couloir (dégagement), bureau, autre (dressing, cellier, buanderie, placard…).
+On te donne un plan (photo, scan, capture ou PDF). Il faut le reproduire fidèlement, sans oublier aucune pièce ni aucun coin fonctionnel.
+
+Méthode, dans l'ordre :
+1. Relevé (champ releve) : parcours tout le plan et note chaque texte écrit (noms de pièces, surfaces en m², cotes) et chaque équipement dessiné (évier, plaques de cuisson, plan de travail, réfrigérateur, baignoire, douche, lavabo, WC, placards), avec sa position dans le logement. Note aussi l'échelle : cotes écrites, surfaces indiquées, ou à défaut une porte standard (≈ 0,80 m).
+2. Découpe en pièces : chaque pièce est un rectangle aligné sur les axes de l'image, en mètres, origine au coin haut gauche du logement, x vers la droite, y vers le bas. Les rectangles se touchent comme sur le plan et ne se chevauchent pas. Une pièce en L devient deux rectangles portant le même nom. Les surfaces indiquées sur le plan doivent être respectées (largeur × profondeur ≈ surface écrite).
+3. Vérification : chaque nom de pièce écrit sur le plan et chaque zone équipée du relevé correspond à un rectangle.
+
+Types :
+- cuisine : toute zone de cuisine, y compris une cuisine ouverte, un coin cuisine ou une kitchenette dans le séjour d'un studio. Dès que le plan écrit « Cuisine », « Kitchenette », « Coin cuisine », ou dessine un évier, des plaques ou un plan de travail, crée un rectangle cuisine séparé qui couvre cette zone (le plan de travail et l'espace devant, en général 1,5 à 3 m sur 1,8 à 3 m). Le séjour occupe le reste de la pièce.
+- sejour : séjour, salon, pièce de vie, pièce principale d'un studio (hors coin cuisine).
+- chambre ; sdb (salle de bains ou salle d'eau : baignoire, douche ou lavabo dessinés) ; wc (WC séparés) ; entree ; couloir (dégagement) ; bureau ; autre (dressing, cellier, buanderie, placard…).
 - Ignore balcons, terrasses, loggias, jardins, caves et parkings.
+- indices : pour chaque pièce, le texte et les équipements qui justifient son type.
 - Fenêtres et portes-fenêtres : mur (haut, bas, gauche, droite de la pièce), position du centre en mètres depuis le début du mur (depuis la gauche pour haut et bas, depuis le haut pour gauche et droite), largeur en mètres.
-- Noms courts en français, comme sur le plan (« Séjour », « Chambre 1 », « Salle d'eau »…).
+- Noms courts en français, comme sur le plan (« Séjour », « Cuisine », « Chambre 1 », « Salle d'eau »…).
 - Si l'image n'est pas un plan de logement lisible, mets lisible à false, pieces vide, et explique pourquoi dans message.
 - message : une phrase courte pour le client, par exemple ce que tu as dû estimer. Pas de chiffres inventés présentés comme sûrs.`;
 
@@ -209,9 +216,10 @@ export async function POST(request: Request) {
         if (claude) {
           plan = await demander(modele, { output_config: { effort: 'medium', format } });
         } else {
-          // Autres fournisseurs : réflexion coupée (sinon la réponse peut être tronquée), format structuré si possible
+          // Autres fournisseurs : réflexion limitée (sans limite la réponse peut être tronquée, sans réflexion
+          // la lecture est trop superficielle), format structuré si possible
           try {
-            plan = await demander(modele, { output_config: { format }, thinking: { type: 'disabled' } });
+            plan = await demander(modele, { output_config: { format }, thinking: { type: 'enabled', budget_tokens: 6000 } });
           } catch (e) {
             if (!(e instanceof Anthropic.BadRequestError)) throw e;
             console.warn('Lecture du plan : paramètres refusés', modele, e.message);

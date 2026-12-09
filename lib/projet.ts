@@ -59,7 +59,12 @@ export function adapterAuPlan(articles: ArticleProjet[], pieces: Piece3D[]): Art
 
 /** Ajoute ce qui manque pour la liste minimale d'un logement loué meublé (décret n° 2015-981) */
 export function ajouterMinimumLegal(articles: ArticleProjet[], pieces: Piece3D[]): { articles: ArticleProjet[]; ajoutes: string[] } {
-  const chambres = pieces.filter((p) => p.type === 'chambre' || p.type === 'studio').map((p) => p.id);
+  let chambres = pieces.filter((p) => p.type === 'chambre' || p.type === 'studio').map((p) => p.id);
+  // sans chambre (studio importé avec une cuisine à part) : le coin nuit est dans le séjour
+  if (chambres.length === 0) {
+    const principale = pieces.find((p) => p.type === 'sejour') ?? pieces.find((p) => p.type !== 'cuisine' && p.type !== 'sdb');
+    if (principale) chambres = [principale.id];
+  }
   const ajouts: ArticleProjet[] = [];
   for (const item of MINIMUM_MEUBLE) {
     const cibles = item.parChambre ? chambres : [null];
