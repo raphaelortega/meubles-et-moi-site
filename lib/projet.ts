@@ -31,6 +31,21 @@ export function resumeOptions(a: ArticleProjet): string {
     .join(' · ');
 }
 
+/** Liste relue depuis le navigateur : retire les meubles qui ne sont plus au catalogue
+ *  (électroménager…) et remet par défaut les options qui n'existent plus. */
+export function nettoyerListe(brut: unknown): ArticleProjet[] {
+  if (!Array.isArray(brut)) return [];
+  return brut
+    .filter((a): a is ArticleProjet => !!a && typeof a === 'object' && typeof a.uid === 'string' && !!MEUBLE_PAR_ID[a.meubleId])
+    .map((a) => {
+      const m = MEUBLE_PAR_ID[a.meubleId];
+      const options = Object.fromEntries(
+        m.options.map((o) => [o.id, o.valeurs.includes(a.options?.[o.id]) ? a.options[o.id] : o.defaut]),
+      );
+      return { ...a, options, quantite: Math.max(1, Number(a.quantite) || 1), precisions: typeof a.precisions === 'string' ? a.precisions : '' };
+    });
+}
+
 /** Après un changement de type de logement, replace les meubles dont la pièce n'existe plus */
 export function adapterAuPlan(articles: ArticleProjet[], pieces: Piece3D[]): ArticleProjet[] {
   let change = false;

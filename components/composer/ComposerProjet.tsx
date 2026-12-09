@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info,
-  Utensils, GlassWater, Shirt, BedDouble, Fan, Heater, SprayCan, Package, Wrench, Wind, ShieldAlert, Sparkles,
+  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, ShieldAlert, Sparkles,
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
 import { ArticleProjet, planLogement, pieceParDefaut } from '@/lib/plan3d';
@@ -14,9 +14,8 @@ import { Plan3D, Vignette } from './Plan3D';
 
 const ICONES: Record<string, React.ElementType> = {
   vaisselle: Utensils, couverts: Utensils, ustensiles: Utensils, 'verres-tasses': GlassWater,
-  'linge-cuisine': Shirt, 'linge-toilette': Shirt, 'oreillers-couettes': BedDouble, ventilateur: Fan,
-  'chauffage-appoint': Heater, 'kit-entretien': SprayCan, aspirateur: Wind, 'fer-repasser': Shirt,
-  'seche-cheveux': Wind, 'detecteur-fumee': ShieldAlert, 'boite-outils': Wrench,
+  'linge-cuisine': Shirt, 'linge-toilette': Shirt, 'oreillers-couettes': BedDouble,
+  'kit-entretien': SprayCan, 'detecteur-fumee': ShieldAlert, 'boite-outils': Wrench,
 };
 
 const IconeMeuble: React.FC<{ id: string; options: Record<string, string>; className: string }> = ({ id, options, className }) => {
@@ -191,7 +190,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                 </span>
                 <span>
                   <span className="block text-xs sm:text-sm font-bold text-[#063B39]">Ajouter la liste minimale pour louer meublé</span>
-                  <span className="block text-[11px] text-[#063B39]/65 leading-snug">Les éléments exigés par le décret n° 2015-981, pour chaque chambre. Vous ajustez ensuite.</span>
+                  <span className="block text-[11px] text-[#063B39]/65 leading-snug">Le mobilier exigé par le décret n° 2015-981 (hors électroménager), pour chaque chambre. Vous ajustez ensuite.</span>
                 </span>
               </button>
               <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

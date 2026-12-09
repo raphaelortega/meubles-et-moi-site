@@ -303,7 +303,7 @@ const tableManger: Fabrique = (o) => {
 
 const chaise: Fabrique = (o) => {
   const c = teinte(o.matiere, '#D9B98A');
-  const bois = ['Bois clair', 'Chêne', 'Noyer', 'Bois foncé', 'Cannage'].includes(o.matiere);
+  const bois = o._matiere === 'Bois' || ['Bois clair', 'Chêne', 'Noyer', 'Bois foncé', 'Cannage'].includes(o.matiere);
   const pc = o.type === 'Industrielle' || o.type === 'Bistrot' ? NOIR : bois ? assombrir(c, 0.1) : PIED_BOIS;
   const W = 0.44;
   const D = 0.46;
@@ -594,9 +594,34 @@ const MODELES: Record<string, Fabrique> = {
 };
 
 /** Dessin 3D d'un meuble du catalogue, ou null s'il n'est pas représenté sur le plan */
+// Le catalogue est volontairement simple (matière + couleur « larges ») : on traduit ces choix
+// vers les options que lisent les dessins (finition, cadre, teinte de la matière…).
+const MATIERES_VISIBLES = ['Verre', 'Marbre', 'Rotin', 'Cannage'];
+const SUSPENSIONS: Record<string, string> = { Rotin: 'Rotin', Verre: 'Globe en verre', Métal: 'Métal', 'Papier / tissu': 'Papier' };
+
+function normaliser(id: string, options: Opts): Opts {
+  const o: Opts = { ...options };
+  const c = o.couleur;
+  if (c) {
+    if (!o.finition) o.finition = c;
+    if (!o.cadre) o.cadre = c;
+  }
+  if (o.matiere) {
+    o._matiere = o.matiere;
+    if (id.startsWith('suspension') && !o.type) o.type = SUSPENSIONS[o.matiere] ?? 'Métal';
+    if (id === 'lit' && !o.tete) o.tete = o.matiere === 'Métal' ? 'Métal' : o.matiere === 'Tissu' ? 'Tissu' : 'Bois';
+    if (o.matiere === 'Rotin') {
+      o.finition = 'Rotin';
+      if (id.startsWith('suspension')) o.couleur = 'Rotin';
+    }
+    if (id !== 'canape' && id !== 'fauteuil' && c && !MATIERES_VISIBLES.includes(o.matiere)) o.matiere = c;
+  }
+  return o;
+}
+
 export function modele(id: string, options: Opts): Modele | null {
   const f = MODELES[id];
-  return f ? f(options) : null;
+  return f ? f(normaliser(id, options)) : null;
 }
 
 export const aUnDessin = (id: string) => id in MODELES;

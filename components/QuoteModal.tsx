@@ -17,7 +17,7 @@ import { getAttributionSummary } from '@/lib/attribution';
 import { LeadFormData } from '@/types';
 import { ComposerProjet } from '@/components/composer/ComposerProjet';
 import { ArticleProjet, planLogement } from '@/lib/plan3d';
-import { formaterListe, nombreArticles } from '@/lib/projet';
+import { formaterListe, nettoyerListe, nombreArticles } from '@/lib/projet';
 
 // Liste de meubles en cours, gardée dans le navigateur du visiteur pour ne pas la perdre en fermant la fenêtre
 const CLE_PROJET = 'mm_projet_meubles';
@@ -157,8 +157,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     try {
       const brut = window.localStorage.getItem(CLE_PROJET);
       if (brut) {
-        const liste = JSON.parse(brut);
-        if (Array.isArray(liste)) setArticles(liste);
+        setArticles(nettoyerListe(JSON.parse(brut)));
       }
     } catch {
       // stockage indisponible : la liste vaut pour la visite en cours
