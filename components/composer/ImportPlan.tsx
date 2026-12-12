@@ -102,14 +102,22 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, on
     setEtat('lecture');
     setErreur('');
     try {
-      const rep = await fetch('/api/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fichiers: choisis.map((f) => ({ type: f.type, donnees: f.donnees })) }),
-      });
-      const json = await rep.json().catch(() => ({}));
+      let rep: Response;
+      try {
+        rep = await fetch('/api/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fichiers: choisis.map((f) => ({ type: f.type, donnees: f.donnees })) }),
+        });
+      } catch {
+        throw new Error('La connexion a été interrompue. Vérifiez votre connexion internet, gardez cette page ouverte pendant la lecture, puis réessayez.');
+      }
+      const json = await rep.json().catch(() => null);
+      if (!json) throw new Error('La connexion a été interrompue pendant la lecture. Gardez cette page ouverte jusqu’à la fin, puis réessayez.');
       if (typeof json?.restants === 'number') onRestants(json.restants);
-      if (!rep.ok) throw new Error(json?.erreur || 'Nous n’avons pas pu lire ce plan.');
+      // la lecture répond en flux : le vrai statut est dans `statut`
+      const ok = rep.ok && (json?.statut === undefined || json.statut < 400);
+      if (!ok) throw new Error(json?.erreur || 'Nous n’avons pas pu lire ce plan.');
       const plan = json.plan as PlanLu;
       const pieces = plan?.lisible ? convertirPlan(plan) : [];
       if (pieces.length === 0) throw new Error(plan?.message || 'Nous n’avons pas reconnu de pièces sur ce plan.');

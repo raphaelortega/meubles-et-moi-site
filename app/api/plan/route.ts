@@ -145,12 +145,10 @@ export async function POST(request: Request) {
   // la tentative est comptée dès maintenant : une lecture coûte, même si elle échoue
   recents.push(Date.now());
   const restants = Math.max(0, PLANS_MAX - deja - 1);
-  const repondre = (corps: Record<string, unknown>, status = 200) => {
-    const r = NextResponse.json({ ...corps, restants }, { status });
-    r.headers.set('Set-Cookie', cookieCompteur(deja + 1));
-    return r;
-  };
+  type Resultat = { corps: Record<string, unknown>; status: number };
+  const repondre = (corps: Record<string, unknown>, status = 200): Resultat => ({ corps, status });
 
+  const lire = async (): Promise<Resultat> => {
   try {
     let client: Anthropic;
     let modeles: string[];
@@ -212,4 +210,39 @@ export async function POST(request: Request) {
     }
     return repondre({ erreur: "Nous n'avons pas pu lire ce plan pour le moment." }, 502);
   }
+  };
+
+  // La lecture prend une à trois minutes. On répond tout de suite et on envoie un espace toutes les
+  // 5 s : sans cela, certains navigateurs (Safari, mobiles) coupent la connexion restée muette et la
+  // page affiche « Failed to fetch » alors que la lecture a réussi. Le JSON final arrive à la fin
+  // (les espaces en tête ne gênent pas JSON.parse) ; le vrai statut est dans le champ `statut`.
+  const encodeur = new TextEncoder();
+  const flux = new ReadableStream<Uint8Array>({
+    async start(controleur) {
+      const battement = setInterval(() => {
+        try { controleur.enqueue(encodeur.encode(' ')); } catch { /* connexion fermée */ }
+      }, 5_000);
+      let r: Resultat;
+      try {
+        r = await lire();
+      } catch (e) {
+        console.error('Lecture du plan : erreur', e);
+        r = repondre({ erreur: "Nous n'avons pas pu lire ce plan pour le moment." }, 502);
+      }
+      clearInterval(battement);
+      try {
+        controleur.enqueue(encodeur.encode(JSON.stringify({ ...r.corps, restants, statut: r.status })));
+        controleur.close();
+      } catch { /* le visiteur a quitté la page */ }
+    },
+  });
+  return new Response(flux, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store, no-transform',
+      'X-Accel-Buffering': 'no',
+      'Set-Cookie': cookieCompteur(deja + 1),
+    },
+  });
 }
