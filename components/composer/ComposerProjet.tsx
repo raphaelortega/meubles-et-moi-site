@@ -58,6 +58,8 @@ interface ComposerProjetProps {
 export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange, planImporte, onPlanImporte }) => {
   const pieces = useMemo(() => planImporte ?? planLogement(typeLogement), [planImporte, typeLogement]);
   const [importOuvert, setImportOuvert] = useState(false);
+  /** Plan affiché en grand, par-dessus le catalogue */
+  const [agrandi, setAgrandi] = useState(false);
   const [notePlan, setNotePlan] = useState<string | null>(null);
   // « Importer mon plan » n'est proposé que si la lecture automatique est activée côté serveur
   const [importActif, setImportActif] = useState(false);
@@ -214,7 +216,13 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         />
       )}
       {/* Plan 3D */}
-      <div className="relative shrink-0 h-[32vh] sm:h-[38vh] lg:h-auto lg:w-[56%] bg-gradient-to-b from-[#F3EEE6] to-[#FAF8F5] border-b lg:border-b-0 lg:border-r border-stone-200/80">
+      <div
+        className={`bg-gradient-to-b from-[#F3EEE6] to-[#FAF8F5] ${
+          agrandi
+            ? 'absolute inset-0 z-20'
+            : 'relative shrink-0 h-[32vh] sm:h-[38vh] lg:h-auto lg:w-[56%] border-b lg:border-b-0 lg:border-r border-stone-200/80'
+        }`}
+      >
         <Plan3D
           pieces={pieces}
           articles={articles}
@@ -223,6 +231,8 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           onSelect={ouvrirExistant}
           onDeplacer={deplacer}
           onMessage={(t) => signaler([], t)}
+          agrandi={agrandi}
+          onAgrandir={() => setAgrandi((v) => !v)}
           className="absolute inset-0 w-full h-full p-2 sm:p-4"
         />
         <div className="absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-1.5 pointer-events-none">
@@ -280,7 +290,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           )}
         </AnimatePresence>
         {planImporte && notePlan && (
-          <div className="absolute top-[4.75rem] sm:top-11 left-3 right-3 sm:right-auto sm:max-w-sm flex items-start gap-2 px-3 py-2 rounded-2xl bg-white/95 backdrop-blur border border-black/5 shadow-sm text-[11px] text-[#063B39]/75 leading-snug">
+          <div className="absolute top-[4.75rem] left-3 right-3 sm:right-auto sm:max-w-sm flex items-start gap-2 px-3 py-2 rounded-2xl bg-white/95 backdrop-blur border border-black/5 shadow-sm text-[11px] text-[#063B39]/75 leading-snug">
             <Info className="w-3.5 h-3.5 shrink-0 mt-px text-[#C55D45]" />
             <span className="flex-1">{notePlan}</span>
             <button type="button" onClick={() => setNotePlan(null)} aria-label="Masquer" className="shrink-0 text-[#063B39]/50 hover:text-[#063B39]">
@@ -290,7 +300,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         )}
         <p className="hidden lg:block absolute bottom-3 left-4 right-4 text-[11px] text-[#063B39]/55 leading-snug pointer-events-none">
           Dessin indicatif. Vos meubles sont ensuite chinés en seconde main au plus près de vos choix : ils seront forcément un peu différents.
-          Faites glisser un meuble pour le déplacer, cliquez dessus pour le tourner ou le modifier.
+          Faites glisser un meuble pour le déplacer, cliquez dessus pour le tourner ou le modifier. Zoomez avec + et −, et pivotez la vue.
         </p>
       </div>
 

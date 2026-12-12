@@ -1,9 +1,9 @@
 'use client';
 
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RotateCw, Pencil, X } from 'lucide-react';
+import { RotateCw, Pencil, X, Plus, Minus, Maximize2, RefreshCw, Expand, Shrink } from 'lucide-react';
 import { trier, formes, cadre, proj, versSol, poser, Forme, Prim } from '@/lib/iso3d';
-import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
+import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, depuisVue, projVue, tournerVue, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Repere, RotationVue, Scene } from '@/lib/plan3d';
 import { modele } from '@/lib/modeles3d';
 
 const base = (uid?: string) => (uid ? lireCle(uid).uid : undefined);
@@ -47,9 +47,13 @@ const emprise = (m: MeubleScene, rot: number) => (rot === 90 || rot === 270 ? { 
 const arrondir = (v: number) => Math.round(v * 20) / 20; // au 5 cm
 const MARGE = 0.06;
 
-/** Losange du sol (rectangle au sol projeté) */
-const losange = (x: number, y: number, w: number, d: number) =>
-  [proj(x, y, 0), proj(x + w, y, 0), proj(x + w, y + d, 0), proj(x, y + d, 0)].map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ');
+/** Losange du sol (rectangle du logement au sol, projeté dans la vue tournée) */
+const losange = (r: Repere, x: number, y: number, w: number, d: number) =>
+  [projVue(r, x, y, 0), projVue(r, x + w, y, 0), projVue(r, x + w, y + d, 0), projVue(r, x, y + d, 0)].map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ');
+
+const ZOOM_MAX = 6;
+/** Caméra : zoom et centre du cadrage, en unités SVG */
+interface Camera { z: number; cx: number; cy: number }
 
 interface Glisse {
   m: MeubleScene;
@@ -70,12 +74,17 @@ interface Plan3DProps {
   /** Un meuble a été déplacé ou tourné à la main (meubles : disposition affichée avant le déplacement) */
   onDeplacer?: (m: MeubleScene, piece: string, pose: PoseManuelle, meubles: MeubleScene[]) => void;
   onMessage?: (texte: string) => void;
+  /** Plan affiché en grand (plein cadre) */
+  agrandi?: boolean;
+  onAgrandir?: () => void;
   className?: string;
 }
 
 /** Vue 3D de l'appartement, meublé avec les articles du projet. Les meubles posés au sol se déplacent à la main. */
-export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onMessage, className }) => {
-  const scene: Scene = useMemo(() => construireScene(pieces, articles), [pieces, articles]);
+export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onMessage, agrandi, onAgrandir, className }) => {
+  const [rotVue, setRotVue] = useState<RotationVue>(0);
+  const scene: Scene = useMemo(() => construireScene(pieces, articles, rotVue), [pieces, articles, rotVue]);
+  const rep = scene.repere;
   const { liste, vue, nbDessines, deplacables } = useMemo(() => {
     const uids = new Set(scene.prims.map((p) => base(p.uid)).filter(Boolean));
     return {
@@ -86,6 +95,95 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     };
   }, [scene]);
   const interactif = Boolean(onDeplacer);
+
+  // --- zoom et déplacement de la vue ---
+  const [cam, setCam] = useState<Camera | null>(null);
+  const camera: Camera = cam ?? { z: 1, cx: vue.x + vue.w / 2, cy: vue.y + vue.h / 2 };
+  useEffect(() => setCam(null), [pieces, rotVue]);
+  const borner = useCallback(
+    (c: Camera): Camera | null => {
+      const z = Math.min(Math.max(c.z, 1), ZOOM_MAX);
+      if (z <= 1.001) return null;
+      return { z, cx: Math.min(Math.max(c.cx, vue.x), vue.x + vue.w), cy: Math.min(Math.max(c.cy, vue.y), vue.y + vue.h) };
+    },
+    [vue],
+  );
+  const cadrage = { w: vue.w / camera.z, h: vue.h / camera.z };
+  const viewBox = `${camera.cx - cadrage.w / 2} ${camera.cy - cadrage.h / 2} ${cadrage.w} ${cadrage.h}`;
+  /** Unités SVG par pixel d'écran, et centre de la zone de dessin à l'écran */
+  const echelleEcran = (z: number) => {
+    const r = svgRef.current?.getBoundingClientRect();
+    if (!r || !r.width || !r.height) return null;
+    return { u: Math.max(vue.w / z / r.width, vue.h / z / r.height), mx: r.left + r.width / 2, my: r.top + r.height / 2 };
+  };
+  /** Zoom en gardant fixe le point de l'écran (ex, ey) */
+  const zoomer = useCallback(
+    (facteur: number, ex?: number, ey?: number) => {
+      setCam((c0) => {
+        const c = c0 ?? { z: 1, cx: vue.x + vue.w / 2, cy: vue.y + vue.h / 2 };
+        const r = svgRef.current?.getBoundingClientRect();
+        if (!r || !r.width) return c0;
+        const z = Math.min(Math.max(c.z * facteur, 1), ZOOM_MAX);
+        const mx = r.left + r.width / 2, my = r.top + r.height / 2;
+        const u0 = Math.max(vue.w / c.z / r.width, vue.h / c.z / r.height);
+        const u1 = Math.max(vue.w / z / r.width, vue.h / z / r.height);
+        const px = ex ?? mx, py = ey ?? my;
+        const sx = c.cx + (px - mx) * u0, sy = c.cy + (py - my) * u0;
+        return borner({ z, cx: sx - (px - mx) * u1, cy: sy - (py - my) * u1 });
+      });
+    },
+    [vue, borner],
+  );
+  const pointeurs = useRef(new Map<number, { x: number; y: number }>());
+  const pince = useRef<{ dist: number; z0: number; sx: number; sy: number } | null>(null);
+  const pano = useRef<{ x: number; y: number; cx: number; cy: number; id: number; bouge: boolean } | null>(null);
+  const [panoActif, setPanoActif] = useState(false);
+
+  // molette : Ctrl + molette (ou pincement du pavé tactile) zoome ; la molette seule déplace la vue quand elle est zoomée
+  const camRef = useRef(camera);
+  camRef.current = camera;
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const roue = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        zoomer(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      } else if (camRef.current.z > 1.001) {
+        e.preventDefault();
+        const c = camRef.current;
+        const r = svg.getBoundingClientRect();
+        const u = Math.max(vue.w / c.z / r.width, vue.h / c.z / r.height);
+        setCam(borner({ z: c.z, cx: c.cx + e.deltaX * u, cy: c.cy + e.deltaY * u }));
+      }
+    };
+    svg.addEventListener('wheel', roue, { passive: false });
+    return () => svg.removeEventListener('wheel', roue);
+  }, [zoomer, borner, vue]);
+
+  /** Niveaux du logement (plan sur plusieurs niveaux), pour cadrer l'un d'eux */
+  const niveaux = useMemo(() => {
+    const m = new Map<number, { nom: string; ps: Piece3D[] }>();
+    for (const p of pieces) {
+      if (!p.nomNiveau) continue;
+      const k = p.ox ?? 0;
+      m.set(k, { nom: p.nomNiveau, ps: [...(m.get(k)?.ps ?? []), p] });
+    }
+    return m.size > 1 ? Array.from(m.values()) : [];
+  }, [pieces]);
+  const cadrerNiveau = (ps: Piece3D[]) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of ps) {
+      for (const [x, y] of [[p.x, p.y], [p.x + p.w, p.y], [p.x, p.y + p.d], [p.x + p.w, p.y + p.d]]) {
+        for (const z of [0, 2.7]) {
+          const [a, b] = projVue(rep, x, y, z);
+          x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b);
+        }
+      }
+    }
+    const z = Math.min(vue.w / (x1 - x0 + 40), vue.h / (y1 - y0 + 40));
+    setCam(borner({ z, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }));
+  };
 
   const svgRef = useRef<SVGSVGElement>(null);
   const boiteRef = useRef<HTMLDivElement>(null);
@@ -149,19 +247,55 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
   };
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!interactif || e.button > 0) return;
-    const cle = (e.target as Element).closest('[data-cle]')?.getAttribute('data-cle') ?? null;
-    const pt = versSvg(e);
-    if (!cle || !pt) {
-      setSelection(null);
+    if (e.button > 0) return;
+    pointeurs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    svgRef.current?.setPointerCapture(e.pointerId);
+    if (pointeurs.current.size >= 2) {
+      // deux doigts : on zoome, et on abandonne le déplacement en cours
+      const [a, b] = Array.from(pointeurs.current.values());
+      const ech = echelleEcran(camera.z);
+      depart.current = null;
+      pano.current = null;
+      setPanoActif(false);
+      setGlisse(null);
+      if (ech) {
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        pince.current = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: camera.z, sx: camera.cx + (mx - ech.mx) * ech.u, sy: camera.cy + (my - ech.my) * ech.u };
+      }
       return;
     }
-    const [solX, solY] = versSol(pt[0], pt[1]);
+    const cle = interactif ? (e.target as Element).closest('[data-cle]')?.getAttribute('data-cle') ?? null : null;
+    const pt = versSvg(e);
+    if (!cle || !pt) {
+      // fond : on fait glisser la vue
+      pano.current = { x: e.clientX, y: e.clientY, cx: camera.cx, cy: camera.cy, id: e.pointerId, bouge: false };
+      return;
+    }
+    const [solX, solY] = depuisVue(rep, ...versSol(pt[0], pt[1]));
     depart.current = { cle, ecranX: e.clientX, ecranY: e.clientY, solX, solY, bouge: false, id: e.pointerId };
-    if (deplacables.has(cle)) svgRef.current?.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (pointeurs.current.has(e.pointerId)) pointeurs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pi = pince.current;
+    if (pi && pointeurs.current.size >= 2) {
+      const [a, b] = Array.from(pointeurs.current.values());
+      const z = Math.min(Math.max(pi.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / pi.dist), 1), ZOOM_MAX);
+      const ech = echelleEcran(z);
+      if (ech) setCam(borner({ z, cx: pi.sx - ((a.x + b.x) / 2 - ech.mx) * ech.u, cy: pi.sy - ((a.y + b.y) / 2 - ech.my) * ech.u }));
+      return;
+    }
+    const pa = pano.current;
+    if (pa && pa.id === e.pointerId) {
+      if (!pa.bouge && Math.hypot(e.clientX - pa.x, e.clientY - pa.y) < 5) return;
+      if (!pa.bouge) {
+        pa.bouge = true;
+        setPanoActif(true);
+      }
+      const ech = echelleEcran(camera.z);
+      if (ech && camera.z > 1.001) setCam(borner({ z: camera.z, cx: pa.cx - (e.clientX - pa.x) * ech.u, cy: pa.cy - (e.clientY - pa.y) * ech.u }));
+      return;
+    }
     const d = depart.current;
     if (!d || d.id !== e.pointerId || !deplacables.has(d.cle)) return;
     if (!d.bouge && Math.hypot(e.clientX - d.ecranX, e.clientY - d.ecranY) < 5) return;
@@ -174,7 +308,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
       d.bouge = true;
       setSelection(d.cle);
     }
-    const [sx, sy] = versSol(pt[0], pt[1]);
+    const [sx, sy] = depuisVue(rep, ...versSol(pt[0], pt[1]));
     const { fw, fd } = emprise(m, m.rot);
     // position voulue, dans le repère du logement
     const ax = origine.x + m.x + (sx - d.solX);
@@ -199,11 +333,29 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     setGlisse((g) => ({ m, piece: p, pose, libre, cases: g?.m.cle === m.cle ? g.cases : casesLibres(m) }));
   };
 
+  const finPointeur = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointeurs.current.delete(e.pointerId);
+    if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId);
+    if (pince.current) {
+      // fin du pincement : le doigt restant ne déplace rien
+      if (pointeurs.current.size === 0) pince.current = null;
+      return true;
+    }
+    const pa = pano.current;
+    if (pa && pa.id === e.pointerId) {
+      pano.current = null;
+      setPanoActif(false);
+      if (!pa.bouge) setSelection(null);
+      return true;
+    }
+    return false;
+  };
+
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (finPointeur(e)) return;
     const d = depart.current;
     depart.current = null;
     if (!d || d.id !== e.pointerId) return;
-    if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId);
     if (d.bouge && glisse) {
       enregistrer(glisse.m, glisse.piece, glisse.pose, glisse.libre);
       setGlisse(null);
@@ -233,7 +385,11 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     enregistrer(m, p, pose, poseLibre(p, scene.obstacles[p.id] ?? [], m.cle, { ...m }, pose));
   };
 
-  const decaler = (dx: number, dy: number) => {
+  const decaler = (vx: number, vy: number) => {
+    // flèches dans le sens de la vue tournée
+    const [ox, oy] = depuisVue(rep, 0, 0);
+    const [ax, ay] = depuisVue(rep, vx, vy);
+    const dx = Math.round((ax - ox) * 100) / 100, dy = Math.round((ay - oy) * 100) / 100;
     const m = meuble(selection);
     const p = m && pieceDe(m.piece);
     if (!m || !p) return;
@@ -256,6 +412,8 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     const a = actions[e.key];
     if (a) {
       e.preventDefault();
+      // Échap désélectionne le meuble sans fermer la fenêtre du devis
+      e.stopPropagation();
       a();
     }
   };
@@ -273,12 +431,12 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
       return;
     }
     const { fw, fd } = emprise(m, m.rot);
-    const [sx, sy] = proj(p.x + m.x + fw / 2, p.y + m.y + fd / 2, m.h);
+    const [sx, sy] = projVue(rep, p.x + m.x + fw / 2, p.y + m.y + fd / 2, m.h);
     const ecran = new DOMPoint(sx, sy).matrixTransform(ctm);
     const r = boite.getBoundingClientRect();
     setBarre({ x: Math.min(Math.max(ecran.x - r.left, 70), r.width - 70), y: Math.max(ecran.y - r.top - 14, 46) });
-  }, [selection, meuble, pieceDe, glisse]);
-  useLayoutEffect(placerBarre, [placerBarre, scene]);
+  }, [selection, meuble, pieceDe, glisse, rep]);
+  useLayoutEffect(placerBarre, [placerBarre, scene, viewBox]);
   useEffect(() => {
     const boite = boiteRef.current;
     if (!boite || typeof ResizeObserver === 'undefined') return;
@@ -293,9 +451,9 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     const { m, piece: p, pose } = glisse;
     const mod = modele(m.meubleId, m.options);
     if (!mod) return null;
-    const prims: Prim[] = poser(mod.prims, mod.w, mod.d, pose.rot, p.x + pose.x, p.y + pose.y, 0);
+    const prims: Prim[] = tournerVue(rep, poser(mod.prims, mod.w, mod.d, pose.rot, p.x + pose.x, p.y + pose.y, 0));
     return formes(trier(prims));
-  }, [glisse]);
+  }, [glisse, rep]);
 
   const selectionne = meuble(selection);
 
@@ -308,16 +466,17 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     >
       <svg
         ref={svgRef}
-        viewBox={`${vue.x} ${vue.y} ${vue.w} ${vue.h}`}
-        className={`w-full h-full select-none ${glisse ? 'cursor-grabbing' : ''}`}
-        style={interactif ? { touchAction: 'none' } : undefined}
+        viewBox={viewBox}
+        className={`w-full h-full select-none ${glisse || panoActif ? 'cursor-grabbing' : camera.z > 1.001 ? 'cursor-grab' : ''}`}
+        style={{ touchAction: 'none' }}
         role="img"
         aria-label={`Illustration de votre logement : ${nbDessines} meuble${nbDessines > 1 ? 's' : ''} représenté${nbDessines > 1 ? 's' : ''}`}
         preserveAspectRatio="xMidYMid meet"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          finPointeur(e);
           depart.current = null;
           setGlisse(null);
         }}
@@ -340,10 +499,10 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
           <g pointerEvents="none">
             {/* cases de sol libres, jusqu'aux murs */}
             {glisse.cases.map(([x, y, cw, cd], k) => (
-              <polygon key={k} points={losange(x + 0.02, y + 0.02, cw - 0.04, cd - 0.04)} fill="#2E8B57" opacity={0.26} />
+              <polygon key={k} points={losange(rep, x + 0.02, y + 0.02, cw - 0.04, cd - 0.04)} fill="#2E8B57" opacity={0.26} />
             ))}
             <polygon
-              points={losange(glisse.piece.x + glisse.pose.x, glisse.piece.y + glisse.pose.y, emprise(glisse.m, glisse.pose.rot).fw, emprise(glisse.m, glisse.pose.rot).fd)}
+              points={losange(rep, glisse.piece.x + glisse.pose.x, glisse.piece.y + glisse.pose.y, emprise(glisse.m, glisse.pose.rot).fw, emprise(glisse.m, glisse.pose.rot).fd)}
               fill={glisse.libre ? '#2E8B57' : '#C0392B'}
               opacity={0.4}
               stroke={glisse.libre ? '#2E8B57' : '#C0392B'}
@@ -370,6 +529,50 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
           ),
         )}
       </svg>
+      {/* zoom, rotation de la vue et cadrage des niveaux */}
+      <div className="absolute right-2 bottom-2 lg:bottom-14 z-10 flex flex-col items-end gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+        {niveaux.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-1">
+            {niveaux.map((n) => (
+              <button key={n.nom} type="button" onClick={() => cadrerNiveau(n.ps)} className="h-7 px-2.5 rounded-full bg-white/95 border border-black/10 shadow-sm text-[10px] sm:text-[11px] font-bold text-[#063B39] hover:bg-[#063B39] hover:text-white">
+                {n.nom}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-white/95 border border-black/10 shadow-sm">
+          <button type="button" onClick={() => zoomer(1 / 1.4)} disabled={camera.z <= 1.001} className="w-8 h-8 rounded-full text-[#063B39] hover:bg-[#FAF8F5] disabled:opacity-30 flex items-center justify-center" aria-label="Dézoomer">
+            <Minus className="w-4 h-4" />
+          </button>
+          <button type="button" onClick={() => zoomer(1.4)} disabled={camera.z >= ZOOM_MAX - 0.01} className="w-8 h-8 rounded-full text-[#063B39] hover:bg-[#FAF8F5] disabled:opacity-30 flex items-center justify-center" aria-label="Zoomer">
+            <Plus className="w-4 h-4" />
+          </button>
+          {camera.z > 1.001 && (
+            <button type="button" onClick={() => setCam(null)} className="w-8 h-8 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center justify-center" aria-label="Voir tout le logement">
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setRotVue((r) => (((r + 90) % 360) as RotationVue))}
+            className="h-8 pl-2 pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1 text-[11px] font-bold"
+            aria-label="Faire pivoter la vue d'un quart de tour"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Pivoter</span>
+          </button>
+          {onAgrandir && (
+            <button
+              type="button"
+              onClick={onAgrandir}
+              className="h-8 pl-2 pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1 text-[11px] font-bold"
+              aria-label={agrandi ? 'Réduire le plan' : 'Agrandir le plan'}
+            >
+              {agrandi ? <Shrink className="w-3.5 h-3.5" /> : <Expand className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{agrandi ? 'Réduire' : 'Agrandir'}</span>
+            </button>
+          )}
+        </div>
+      </div>
       {barre && selectionne && (
         <div
           className="absolute z-10 -translate-x-1/2 -translate-y-full flex items-center gap-1 p-1 rounded-full bg-white shadow-lg border border-black/5"

@@ -653,6 +653,8 @@ export interface MeubleScene {
 export interface Obstacle { x0: number; y0: number; x1: number; y1: number; h: number; cle?: string; repas?: Repas }
 
 export interface Scene {
+  /** Repère de la vue (rotation) dans lequel les volumes sont donnés */
+  repere: Repere;
   prims: Prim[];
   /** titre : nom d'un niveau (logement sur plusieurs niveaux) */
   etiquettes: { nom: string; x: number; y: number; titre?: boolean }[];
@@ -728,34 +730,102 @@ function dessinerExterieur(p: Piece3D, pieces: Piece3D[], prims: Prim[]) {
   if (!touche('est')) rambarde(p.x + p.w - 0.04, p.y + 0.04, p.d - 0.08, false);
 }
 
-export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): Scene {
+export type RotationVue = 0 | 90 | 180 | 270;
+
+/** Repère de la vue : le logement tourné par quarts de tour autour de son emprise (0 = vu depuis le sud-est) */
+export interface Repere {
+  rot: RotationVue;
+  W: number;
+  D: number;
+}
+
+export function repere(pieces: Piece3D[], rot: RotationVue = 0): Repere {
+  return { rot, W: Math.max(0, ...pieces.map((p) => p.x + p.w)), D: Math.max(0, ...pieces.map((p) => p.y + p.d)) };
+}
+
+/** Point du logement → point de la vue tournée */
+export function versVue(r: Repere, x: number, y: number): [number, number] {
+  if (r.rot === 90) return [y, r.W - x];
+  if (r.rot === 180) return [r.W - x, r.D - y];
+  if (r.rot === 270) return [r.D - y, x];
+  return [x, y];
+}
+
+/** Point de la vue tournée → point du logement */
+export function depuisVue(r: Repere, x: number, y: number): [number, number] {
+  if (r.rot === 90) return [r.W - y, x];
+  if (r.rot === 180) return [r.W - x, r.D - y];
+  if (r.rot === 270) return [y, r.D - x];
+  return [x, y];
+}
+
+/** Volumes du logement → volumes de la vue tournée */
+export const tournerVue = (r: Repere, prims: Prim[]): Prim[] => (r.rot ? poser(prims, r.W, r.D, r.rot, 0, 0) : prims);
+
+/** Projection à l'écran d'un point du logement, dans la vue tournée */
+export const projVue = (r: Repere, x: number, y: number, z: number) => {
+  const [a, b] = versVue(r, x, y);
+  return proj(a, b, z);
+};
+
+/** Rectangle du logement → rectangle de la vue tournée */
+function rectVue(r: Repere, x: number, y: number, w: number, d: number) {
+  const [ax, ay] = versVue(r, x, y);
+  const [bx, by] = versVue(r, x + w, y + d);
+  return { x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by) };
+}
+
+/** Côtés du logement qui sont au fond de la vue (murs dessinés en entier) */
+const FOND: Record<RotationVue, Array<'N' | 'S' | 'E' | 'O'>> = { 0: ['N', 'O'], 90: ['E', 'N'], 180: ['E', 'S'], 270: ['O', 'S'] };
+
+export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], rot: RotationVue = 0): Scene {
   const prims: Prim[] = [];
   const etiquettes: Scene['etiquettes'] = [];
   const nonDessines: string[] = [];
   const meubles: MeubleScene[] = [];
   const obstacles: Scene['obstacles'] = {};
+  const rep = repere(pieces, rot);
+  const fond = FOND[rot];
+  const proche = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  // emprise de chaque niveau (les niveaux sont posés côte à côte)
+  const niveaux = new Map<number, Piece3D[]>();
+  for (const p of pieces) niveaux.set(p.ox ?? 0, [...(niveaux.get(p.ox ?? 0) ?? []), p]);
+  const finX = (ox: number) => Math.max(...(niveaux.get(ox) ?? []).map((q) => q.x + q.w));
+  const finY = (ox: number) => Math.max(...(niveaux.get(ox) ?? []).map((q) => q.y + q.d));
+  const etiquette = (p: Piece3D) => {
+    const v = rectVue(rep, p.x, p.y, p.w, p.d);
+    const [ex, ey] = proj((v.x0 + v.x1) / 2, v.y1 - 0.2, 0);
+    etiquettes.push({ nom: p.nom, x: ex, y: ey });
+  };
+  /** Une fenêtre n'est dessinée que sur un mur du fond */
+  const murVisible = (p: Piece3D, mur: 'nord' | 'ouest') =>
+    mur === 'nord' ? fond.includes('N') && proche(p.y, 0) : fond.includes('O') && proche(p.x, p.ox ?? 0);
 
   for (const p of pieces) {
     if (p.type === 'escalier') {
       dessinerEscalier(p, prims);
-      const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
-      etiquettes.push({ nom: p.nom, x: ex, y: ey });
+      etiquette(p);
       continue;
     }
     if (p.type === 'exterieur') {
       dessinerExterieur(p, pieces, prims);
-      const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
-      etiquettes.push({ nom: p.nom, x: ex, y: ey });
+      etiquette(p);
       continue;
     }
     const sol = p.type === 'cuisine' || p.type === 'sdb' ? CARRELAGE : PARQUET;
     prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, sol));
-    if (p.y === 0) prims.push(box(p.x, -0.12, -0.12, p.w, 0.12, HAUTEUR_MUR + 0.12, MUR));
     const ox = p.ox ?? 0;
-    if (p.x === ox) prims.push(box(ox - 0.12, p.y, -0.12, 0.12, p.d, HAUTEUR_MUR + 0.12, MUR));
-    if (p.y > 0) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
-    if (p.x > ox) prims.push(box(p.x - 0.04, p.y + (p.y > 0 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0 ? 0.04 : 0), 0.3, CLOISON));
+    const H = HAUTEUR_MUR + 0.12;
+    // murs extérieurs : seulement ceux du fond de la vue, pour voir l'intérieur
+    if (proche(p.y, 0) && fond.includes('N')) prims.push(box(p.x, -0.12, -0.12, p.w, 0.12, H, MUR));
+    if (proche(p.x, ox) && fond.includes('O')) prims.push(box(ox - 0.12, p.y, -0.12, 0.12, p.d, H, MUR));
+    if (proche(p.x + p.w, finX(ox)) && fond.includes('E')) prims.push(box(p.x + p.w, p.y, -0.12, 0.12, p.d, H, MUR));
+    if (proche(p.y + p.d, finY(ox)) && fond.includes('S')) prims.push(box(p.x, p.y + p.d, -0.12, p.w, 0.12, H, MUR));
+    // cloisons basses entre les pièces
+    if (p.y > 0.01) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
+    if (p.x > ox + 0.01) prims.push(box(p.x - 0.04, p.y + (p.y > 0.01 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0.01 ? 0.04 : 0), 0.3, CLOISON));
     for (const f of p.fenetres) {
+      if (!murVisible(p, f.mur)) continue;
       const a0 = f.centre - f.largeur / 2;
       if (f.mur === 'nord') {
         prims.push(box(p.x + a0, p.y, 0.9, f.largeur, 0.012, 1.3, '#FFFFFF'), box(p.x + a0 + 0.06, p.y + 0.012, 0.96, f.largeur - 0.12, 0.003, 1.18, '#BCD6E2'), box(p.x + f.centre - 0.02, p.y + 0.015, 0.96, 0.04, 0.004, 1.18, '#FFFFFF'));
@@ -763,21 +833,8 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
         prims.push(box(p.x, p.y + a0, 0.9, 0.012, f.largeur, 1.3, '#FFFFFF'), box(p.x + 0.012, p.y + a0 + 0.06, 0.96, 0.003, f.largeur - 0.12, 1.18, '#BCD6E2'), box(p.x + 0.015, p.y + f.centre - 0.02, 0.96, 0.004, 0.04, 1.18, '#FFFFFF'));
       }
     }
-    const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
-    etiquettes.push({ nom: p.nom, x: ex, y: ey });
+    etiquette(p);
   }
-  // poteau d'angle de chaque niveau, et titre du niveau au-dessus de son angle du fond
-  const niveaux = new Map<number, Piece3D[]>();
-  for (const p of pieces) niveaux.set(p.ox ?? 0, [...(niveaux.get(p.ox ?? 0) ?? []), p]);
-  niveaux.forEach((ps, ox) => {
-    prims.push(box(ox - 0.12, -0.12, -0.12, 0.12, 0.12, HAUTEUR_MUR + 0.12, MUR));
-    const nomNiveau = ps.find((p) => p.nomNiveau)?.nomNiveau;
-    if (niveaux.size > 1 && nomNiveau) {
-      const largeur = Math.max(...ps.map((p) => p.x + p.w)) - ox;
-      const [tx, ty] = proj(ox + largeur / 2, -0.12, HAUTEUR_MUR + 0.9);
-      etiquettes.push({ nom: nomNiveau, x: tx, y: ty, titre: true });
-    }
-  });
 
   for (const p of pieces) {
     const ici = articles.filter((a) => a.piece === p.id);
@@ -798,6 +855,7 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
     for (const r of ici.filter((a) => a.meubleId === 'rideaux' || a.meubleId === 'rideaux-occultants')) {
       const c = teinte(r.options.couleur, '#D8CBB3');
       for (const f of p.fenetres) {
+        if (!murVisible(p, f.mur)) continue;
         const a0 = f.centre - f.largeur / 2 - 0.3;
         const a1 = f.centre + f.largeur / 2 + 0.02;
         for (const a of [a0, a1]) {
@@ -815,7 +873,21 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
     }
     obstacles[p.id] = s.occ.filter((o) => !o.souple || o.cle).map(({ x0, y0, x1, y1, h, cle, repas }) => ({ x0, y0, x1, y1, h, cle, repas }));
   }
-  return { prims, etiquettes, nonDessines: Array.from(new Set(nonDessines)), meubles, obstacles };
+  // la vue tournée, puis le poteau d'angle du fond et le titre de chaque niveau
+  const vus = tournerVue(rep, prims);
+  niveaux.forEach((ps, ox) => {
+    const v = rectVue(rep, ox, 0, finX(ox) - ox, finY(ox));
+    // poteau seulement si une pièce occupe cet angle (sinon il flotterait dans le vide, plan en L)
+    const [ax, ay] = depuisVue(rep, v.x0, v.y0);
+    const occupe = ps.some((p) => p.type !== 'exterieur' && [p.x, p.x + p.w].some((x) => proche(x, ax)) && [p.y, p.y + p.d].some((y) => proche(y, ay)));
+    if (occupe) vus.push(box(v.x0 - 0.12, v.y0 - 0.12, -0.12, 0.12, 0.12, HAUTEUR_MUR + 0.12, MUR));
+    const nomNiveau = ps.find((p) => p.nomNiveau)?.nomNiveau;
+    if (niveaux.size > 1 && nomNiveau) {
+      const [tx, ty] = proj((v.x0 + v.x1) / 2, v.y0 - 0.12, HAUTEUR_MUR + 0.9);
+      etiquettes.push({ nom: nomNiveau, x: tx, y: ty, titre: true });
+    }
+  });
+  return { prims: vus, etiquettes, nonDessines: Array.from(new Set(nonDessines)), meubles, obstacles, repere: rep };
 }
 
 /** La pose d'un meuble dans une pièce est-elle libre (dans la pièce, sans chevaucher les autres, pas devant une fenêtre si haut) ? */
