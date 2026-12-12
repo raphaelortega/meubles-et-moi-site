@@ -352,14 +352,23 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
             {fantome && <Formes liste={fantome} />}
           </g>
         )}
-        {scene.etiquettes.map((e) => (
-          <g key={e.nom} pointerEvents="none" transform={`translate(${e.x.toFixed(1)} ${e.y.toFixed(1)})`}>
+        {scene.etiquettes.map((e, k) =>
+          e.titre ? (
+            <g key={`t${k}`} pointerEvents="none" transform={`translate(${e.x.toFixed(1)} ${e.y.toFixed(1)})`}>
+              <rect x={-(e.nom.length * 4.1 + 12)} y={-11} width={e.nom.length * 8.2 + 24} height={21} rx={10.5} fill="#063B39" />
+              <text textAnchor="middle" y={4} fontSize={12} fontWeight={800} fill="#ffffff" style={{ fontFamily: 'inherit' }}>
+                {e.nom}
+              </text>
+            </g>
+          ) : (
+          <g key={k} pointerEvents="none" transform={`translate(${e.x.toFixed(1)} ${e.y.toFixed(1)})`}>
             <rect x={-(e.nom.length * 3.1 + 8)} y={-8} width={e.nom.length * 6.2 + 16} height={15} rx={7.5} fill="#ffffff" opacity={0.85} />
             <text textAnchor="middle" y={3} fontSize={9} fontWeight={700} fill="#063B39" style={{ fontFamily: 'inherit' }}>
               {e.nom}
             </text>
           </g>
-        ))}
+          ),
+        )}
       </svg>
       {barre && selectionne && (
         <div

@@ -20,10 +20,15 @@ export interface ArticleProjet {
   poses?: (PoseManuelle | null)[];
 }
 
-/** exterieur : balcon, terrasse ou loggia (sol extérieur, garde-corps, pas de murs) */
-export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree' | 'exterieur' | 'autre';
+/** exterieur : balcon, terrasse ou loggia (sol extérieur, garde-corps, pas de murs) ; escalier : trémie, rien n'y est posé */
+export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree' | 'exterieur' | 'escalier' | 'autre';
 interface Fenetre { mur: 'nord' | 'ouest'; centre: number; largeur: number }
-export interface Piece3D { id: string; type: TypePiece; nom: string; x: number; y: number; w: number; d: number; fenetres: Fenetre[] }
+export interface Piece3D {
+  id: string; type: TypePiece; nom: string; x: number; y: number; w: number; d: number; fenetres: Fenetre[];
+  /** Logement sur plusieurs niveaux : numéro du niveau (0 = le plus bas), son nom, et l'abscisse de son coin
+   *  haut gauche (les niveaux sont dessinés côte à côte, chacun avec ses murs) */
+  niveau?: number; nomNiveau?: string; ox?: number;
+}
 
 // ---------------------------------------------------------------------------
 // Plans types
@@ -137,7 +142,7 @@ class Salle {
   }
 
   get murNord() { return this.p.y === 0; }
-  get murOuest() { return this.p.x === 0; }
+  get murOuest() { return this.p.x === (this.p.ox ?? 0); }
 
   libre(r: Rect, opts: OptionsLibre = {}): boolean {
     const { w, d } = this.p;
@@ -446,6 +451,8 @@ function composer(s: Salle, instances: Instance[]) {
     return i;
   };
   const { type, w, d } = s.p;
+  // escalier : aucun meuble
+  if (type === 'escalier') s.occ.push({ x0: 0, y0: 0, x1: w, y1: d, h: 3 });
 
   /** Table posée (ou déjà déplacée à la main) et chaises autour, sur les places libres */
   const tableEtChaises = (tableId: string, chaiseId: string, positions: (m: Modele) => Pose[]) => {
@@ -647,7 +654,8 @@ export interface Obstacle { x0: number; y0: number; x1: number; y1: number; h: n
 
 export interface Scene {
   prims: Prim[];
-  etiquettes: { nom: string; x: number; y: number }[];
+  /** titre : nom d'un niveau (logement sur plusieurs niveaux) */
+  etiquettes: { nom: string; x: number; y: number; titre?: boolean }[];
   /** Articles du projet qui n'ont pas trouvé de place sur le plan (ou sans dessin) */
   nonDessines: string[];
   /** Meubles déplaçables, et obstacles de chaque pièce */
@@ -669,6 +677,23 @@ const GARDE_CORPS = '#55595C';
  * Balcon ou terrasse : sol en dalles, sans murs. Côté logement, une façade basse comme les cloisons ;
  * sur les côtés qui donnent dehors, un garde-corps fin (montants et main courante).
  */
+/** Escalier : marches montantes dans la trémie, la pièce reste vide (aucun meuble n'y est placé) */
+function dessinerEscalier(p: Piece3D, prims: Prim[]) {
+  prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, PARQUET));
+  if (p.y > 0) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
+  if (p.x > (p.ox ?? 0)) prims.push(box(p.x - 0.04, p.y + (p.y > 0 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0 ? 0.04 : 0), 0.3, CLOISON));
+  const long = Math.max(p.w, p.d);
+  const n = Math.max(3, Math.min(14, Math.round(long / 0.25)));
+  const pas = (long - 0.1) / n;
+  for (let k = 0; k < n; k++) {
+    const h = 0.18 * (k + 1);
+    const c = k % 2 ? '#C9AD86' : '#D4B994';
+    // marches dans la longueur de la trémie, de la plus basse (devant) à la plus haute (fond)
+    if (p.w >= p.d) prims.push(box(p.x + 0.05 + (n - 1 - k) * pas, p.y + 0.08, 0, pas, p.d - 0.16, h, c));
+    else prims.push(box(p.x + 0.08, p.y + 0.05 + (n - 1 - k) * pas, 0, p.w - 0.16, pas, h, c));
+  }
+}
+
 function dessinerExterieur(p: Piece3D, pieces: Piece3D[], prims: Prim[]) {
   prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, DALLE));
   for (let x = 0.6; x < p.w - 0.05; x += 0.6) prims.push(box(p.x + x - 0.005, p.y, 0, 0.01, p.d, 0.002, JOINT));
@@ -711,6 +736,12 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
   const obstacles: Scene['obstacles'] = {};
 
   for (const p of pieces) {
+    if (p.type === 'escalier') {
+      dessinerEscalier(p, prims);
+      const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
+      etiquettes.push({ nom: p.nom, x: ex, y: ey });
+      continue;
+    }
     if (p.type === 'exterieur') {
       dessinerExterieur(p, pieces, prims);
       const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
@@ -720,9 +751,10 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
     const sol = p.type === 'cuisine' || p.type === 'sdb' ? CARRELAGE : PARQUET;
     prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, sol));
     if (p.y === 0) prims.push(box(p.x, -0.12, -0.12, p.w, 0.12, HAUTEUR_MUR + 0.12, MUR));
-    if (p.x === 0) prims.push(box(-0.12, p.y, -0.12, 0.12, p.d, HAUTEUR_MUR + 0.12, MUR));
+    const ox = p.ox ?? 0;
+    if (p.x === ox) prims.push(box(ox - 0.12, p.y, -0.12, 0.12, p.d, HAUTEUR_MUR + 0.12, MUR));
     if (p.y > 0) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
-    if (p.x > 0) prims.push(box(p.x - 0.04, p.y + (p.y > 0 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0 ? 0.04 : 0), 0.3, CLOISON));
+    if (p.x > ox) prims.push(box(p.x - 0.04, p.y + (p.y > 0 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0 ? 0.04 : 0), 0.3, CLOISON));
     for (const f of p.fenetres) {
       const a0 = f.centre - f.largeur / 2;
       if (f.mur === 'nord') {
@@ -734,7 +766,18 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
     const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
     etiquettes.push({ nom: p.nom, x: ex, y: ey });
   }
-  prims.push(box(-0.12, -0.12, -0.12, 0.12, 0.12, HAUTEUR_MUR + 0.12, MUR));
+  // poteau d'angle de chaque niveau, et titre du niveau au-dessus de son angle du fond
+  const niveaux = new Map<number, Piece3D[]>();
+  for (const p of pieces) niveaux.set(p.ox ?? 0, [...(niveaux.get(p.ox ?? 0) ?? []), p]);
+  niveaux.forEach((ps, ox) => {
+    prims.push(box(ox - 0.12, -0.12, -0.12, 0.12, 0.12, HAUTEUR_MUR + 0.12, MUR));
+    const nomNiveau = ps.find((p) => p.nomNiveau)?.nomNiveau;
+    if (niveaux.size > 1 && nomNiveau) {
+      const largeur = Math.max(...ps.map((p) => p.x + p.w)) - ox;
+      const [tx, ty] = proj(ox + largeur / 2, -0.12, HAUTEUR_MUR + 0.9);
+      etiquettes.push({ nom: nomNiveau, x: tx, y: ty, titre: true });
+    }
+  });
 
   for (const p of pieces) {
     const ici = articles.filter((a) => a.piece === p.id);

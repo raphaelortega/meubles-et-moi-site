@@ -3,7 +3,7 @@
 // Fenêtre « Importer mon plan » du configurateur : le client envoie une photo, un scan ou un PDF
 // de son plan, lu par app/api/plan/route.ts, puis converti en pièces du plan 3D.
 import React, { useRef, useState } from 'react';
-import { X, Upload, Loader2, FileText, AlertCircle } from 'lucide-react';
+import { X, Upload, Loader2, FileText, AlertCircle, Layers } from 'lucide-react';
 import type { Piece3D } from '@/lib/plan3d';
 import { convertirPlan, PlanLu, PLANS_MAX } from '@/lib/planImporte';
 
@@ -45,6 +45,8 @@ async function preparerImage(fichier: File): Promise<{ type: string; donnees: st
   }
 }
 
+interface Fichier { nom: string; type: string; donnees: string; apercu: string | null }
+
 interface ImportPlanProps {
   /** Lectures encore possibles pour ce visiteur (3 au départ) */
   restants: number;
@@ -55,40 +57,55 @@ interface ImportPlanProps {
 
 export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, onFermer, onPlan }) => {
   const entree = useRef<HTMLInputElement>(null);
-  const [fichier, setFichier] = useState<{ nom: string; type: string; donnees: string; apercu: string | null } | null>(null);
+  // un fichier, ou deux pour un logement sur deux niveaux (un plan par étage)
+  const [fichiers, setFichiers] = useState<(Fichier | null)[]>([null, null]);
+  const cible = useRef(0);
   const [etat, setEtat] = useState<'choix' | 'lecture' | 'erreur'>('choix');
+  const [deuxiemeOuvert, setDeuxiemeOuvert] = useState(false);
   const [erreur, setErreur] = useState('');
+  const choisis = fichiers.filter((f): f is Fichier => Boolean(f));
 
-  const choisir = async (f: File | undefined) => {
+  const ouvrir = (rang: number) => {
+    cible.current = rang;
+    if (entree.current) entree.current.value = '';
+    entree.current?.click();
+  };
+
+  const choisir = async (f: File | undefined, rang = cible.current) => {
     if (!f) return;
     setErreur('');
     setEtat('choix');
     try {
+      let lu: Fichier;
       if (f.type === 'application/pdf') {
         if (f.size > PDF_MAX) throw new Error('Ce PDF est trop lourd (3 Mo maximum). Essayez une capture d’écran du plan.');
-        setFichier({ nom: f.name, type: f.type, donnees: await lireEnBase64(f), apercu: null });
+        lu = { nom: f.name, type: f.type, donnees: await lireEnBase64(f), apercu: null };
       } else if (f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name)) {
-        const img = await preparerImage(f);
-        setFichier({ nom: f.name, ...img });
+        lu = { nom: f.name, ...(await preparerImage(f)) };
       } else {
         throw new Error('Envoyez une image (JPG, PNG) ou un PDF.');
       }
+      setFichiers((l) => l.map((x, i) => (i === rang ? lu : x)));
     } catch (e) {
-      setFichier(null);
       setEtat('erreur');
       setErreur(e instanceof Error && e.message.length > 12 ? e.message : 'Impossible d’ouvrir ce fichier. Essayez une capture d’écran du plan au format JPG ou PNG.');
     }
   };
 
   const lire = async () => {
-    if (!fichier) return;
+    if (choisis.length === 0) return;
+    if (choisis.reduce((t, f) => t + (f.donnees.length * 3) / 4, 0) > PDF_MAX) {
+      setEtat('erreur');
+      setErreur('Les deux fichiers sont trop lourds ensemble (3 Mo maximum). Essayez des captures d’écran des plans.');
+      return;
+    }
     setEtat('lecture');
     setErreur('');
     try {
       const rep = await fetch('/api/plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: fichier.type, donnees: fichier.donnees }),
+        body: JSON.stringify({ fichiers: choisis.map((f) => ({ type: f.type, donnees: f.donnees })) }),
       });
       const json = await rep.json().catch(() => ({}));
       if (typeof json?.restants === 'number') onRestants(json.restants);
@@ -102,6 +119,56 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, on
       setErreur(e instanceof Error ? e.message : 'Nous n’avons pas pu lire ce plan.');
     }
   };
+
+  const contenuZone = (f: Fichier | null, titre: string) =>
+    f?.apercu ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={f.apercu} alt={`Aperçu : ${titre}`} className="max-h-28 sm:max-h-44 w-auto rounded-xl border border-stone-200" />
+    ) : f ? (
+      <span className="flex items-center gap-2 text-sm font-bold text-[#063B39]">
+        <FileText className="w-5 h-5" /> {f.nom}
+      </span>
+    ) : (
+      <>
+        <Upload className="w-7 h-7 text-[#C55D45]" />
+        <span className="mt-2 text-sm font-bold text-[#063B39]">Choisir un fichier</span>
+        <span className="text-[11px] text-[#063B39]/55">JPG, PNG ou PDF, 3 Mo maximum</span>
+      </>
+    );
+
+  const zone = (rang: number, titre: string | null) => (
+    <div className={rang > 0 ? 'mt-3' : 'mt-4'}>
+      {titre && (
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-xs font-bold text-[#063B39]">{titre}</span>
+          {rang > 0 && etat !== 'lecture' && (
+            <button type="button" onClick={() => {
+                setFichiers((l) => [l[0], null]);
+                setDeuxiemeOuvert(false);
+              }} className="text-[11px] font-semibold text-[#063B39]/60 underline underline-offset-4">
+              Retirer
+            </button>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => ouvrir(rang)}
+        disabled={etat === 'lecture'}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          choisir(e.dataTransfer.files?.[0], rang);
+        }}
+        aria-label={fichiers[rang] ? `Changer le fichier${titre ? ` : ${titre}` : ''}` : undefined}
+        className="w-full rounded-2xl border-2 border-dashed border-[#063B39]/20 bg-[#FAF8F5] hover:border-[#C55D45]/50 transition-colors p-4 flex flex-col items-center justify-center text-center min-h-[110px] sm:min-h-[140px] disabled:opacity-60"
+      >
+        {contenuZone(fichiers[rang], titre ?? 'plan')}
+      </button>
+    </div>
+  );
+
+  const deuxNiveaux = fichiers[1] !== null || deuxiemeOuvert;
 
   return (
     <div className="absolute inset-0 z-30 flex items-end sm:items-center justify-center bg-[#063B39]/30 backdrop-blur-[2px] p-0 sm:p-6" onClick={onFermer}>
@@ -126,36 +193,22 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, on
 
         <input ref={entree} type="file" accept="image/*,application/pdf,.heic,.heif" className="hidden" onChange={(e) => choisir(e.target.files?.[0])} />
 
-        <button
-          type="button"
-          onClick={() => entree.current?.click()}
-          disabled={etat === 'lecture'}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            choisir(e.dataTransfer.files?.[0]);
-          }}
-          className="mt-4 w-full rounded-2xl border-2 border-dashed border-[#063B39]/20 bg-[#FAF8F5] hover:border-[#C55D45]/50 transition-colors p-4 flex flex-col items-center justify-center text-center min-h-[120px] sm:min-h-[150px] disabled:opacity-60"
-        >
-          {fichier?.apercu ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={fichier.apercu} alt="Aperçu du plan" className="max-h-32 sm:max-h-52 w-auto rounded-xl border border-stone-200" />
-          ) : fichier ? (
-            <span className="flex items-center gap-2 text-sm font-bold text-[#063B39]">
-              <FileText className="w-5 h-5" /> {fichier.nom}
-            </span>
-          ) : (
-            <>
-              <Upload className="w-7 h-7 text-[#C55D45]" />
-              <span className="mt-2 text-sm font-bold text-[#063B39]">Choisir un fichier</span>
-              <span className="text-[11px] text-[#063B39]/55">JPG, PNG ou PDF, 3 Mo maximum</span>
-            </>
-          )}
-        </button>
-        {fichier && etat !== 'lecture' && (
-          <button type="button" onClick={() => entree.current?.click()} className="mt-2 text-xs font-semibold text-[#063B39]/60 underline underline-offset-4">
-            Choisir un autre fichier
-          </button>
+        {zone(0, deuxNiveaux ? 'Niveau du bas' : null)}
+        {deuxNiveaux ? (
+          zone(1, 'Étage')
+        ) : (
+          etat !== 'lecture' && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeuxiemeOuvert(true);
+                ouvrir(1);
+              }}
+              className="mt-3 w-full py-2.5 rounded-full border border-[#063B39]/20 text-xs font-bold text-[#063B39] flex items-center justify-center gap-1.5 hover:border-[#063B39]/40"
+            >
+              <Layers className="w-4 h-4 text-[#C55D45]" /> Logement sur deux niveaux ? Ajouter le plan de l’étage
+            </button>
+          )
         )}
 
         {etat === 'erreur' && erreur && (
@@ -172,12 +225,12 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, on
         <button
           type="button"
           onClick={lire}
-          disabled={!fichier || etat === 'lecture' || restants <= 0}
+          disabled={choisis.length === 0 || etat === 'lecture' || restants <= 0}
           className="mt-4 w-full h-12 rounded-full bg-[#C55D45] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
         >
           {etat === 'lecture' ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" /> Lecture du plan… (une à deux minutes)
+              <Loader2 className="w-4 h-4 animate-spin" /> Lecture du plan… (une à trois minutes)
             </>
           ) : (
             'Reproduire mon plan'

@@ -3,7 +3,7 @@
 // du plan 3D (lib/plan3d.ts). La reproduction est approximative : une illustration, pas un relevé.
 import type { Piece3D, TypePiece } from './plan3d';
 
-export const TYPES_LUS = ['sejour', 'cuisine', 'chambre', 'sdb', 'wc', 'entree', 'couloir', 'bureau', 'exterieur', 'autre'] as const;
+export const TYPES_LUS = ['sejour', 'cuisine', 'chambre', 'sdb', 'wc', 'entree', 'couloir', 'bureau', 'exterieur', 'escalier', 'autre'] as const;
 export type TypeLu = (typeof TYPES_LUS)[number];
 export const MURS_LUS = ['haut', 'bas', 'gauche', 'droite'] as const;
 
@@ -17,6 +17,8 @@ export interface PieceLue {
   y: number;
   largeur: number;
   profondeur: number;
+  /** Logement sur plusieurs niveaux : 0 = niveau le plus bas (coordonnées propres à chaque niveau) */
+  niveau?: number;
   fenetres: { mur: (typeof MURS_LUS)[number]; position: number; largeur: number }[];
 }
 
@@ -25,6 +27,8 @@ export interface PlanLu {
   releve?: string;
   lisible: boolean;
   message: string;
+  /** Noms des niveaux (« Rez-de-chaussée », « Étage », « Mezzanine »…), si le logement en a plusieurs */
+  niveaux?: { numero: number; nom: string }[];
   pieces: PieceLue[];
 }
 
@@ -32,7 +36,7 @@ export interface PlanLu {
 export const SCHEMA_PLAN = {
   type: 'object',
   additionalProperties: false,
-  required: ['releve', 'lisible', 'message', 'pieces'],
+  required: ['releve', 'lisible', 'message', 'niveaux', 'pieces'],
   properties: {
     releve: {
       type: 'string',
@@ -41,16 +45,30 @@ export const SCHEMA_PLAN = {
     },
     lisible: { type: 'boolean', description: "false si l'image n'est pas un plan de logement exploitable" },
     message: { type: 'string', description: 'Une phrase courte en français pour le client (limites de la lecture, pièces ignorées…)' },
+    niveaux: {
+      type: 'array',
+      description: 'Un élément par niveau du logement (un seul pour un appartement de plain-pied)',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['numero', 'nom'],
+        properties: {
+          numero: { type: 'integer', description: '0 pour le niveau le plus bas, puis 1, 2' },
+          nom: { type: 'string', description: 'Nom court : « Rez-de-chaussée », « Étage », « Mezzanine », « Niveau bas »…' },
+        },
+      },
+    },
     pieces: {
       type: 'array',
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['nom', 'indices', 'type', 'x', 'y', 'largeur', 'profondeur', 'fenetres'],
+        required: ['nom', 'indices', 'type', 'niveau', 'x', 'y', 'largeur', 'profondeur', 'fenetres'],
         properties: {
           nom: { type: 'string' },
           indices: { type: 'string', description: 'Texte écrit et équipements dessinés qui justifient le type de la pièce' },
           type: { type: 'string', enum: [...TYPES_LUS] },
+          niveau: { type: 'integer', description: 'Numéro du niveau de la pièce (0 si le logement est de plain-pied)' },
           x: { type: 'number' },
           y: { type: 'number' },
           largeur: { type: 'number' },
@@ -123,29 +141,44 @@ function separer<T extends Rectangle>(pieces: T[]): T[] {
   return gardees.filter((p) => p.w >= MIN && p.d >= MIN);
 }
 
-/** Convertit la lecture du modèle en pièces du plan 3D. Renvoie [] si rien d'exploitable. */
-export function convertirPlan(lu: PlanLu): Piece3D[] {
-  const brutes = (Array.isArray(lu.pieces) ? lu.pieces : [])
-    .map((p) => ({ ...p, x: nombre(p.x), y: nombre(p.y), largeur: nombre(p.largeur), profondeur: nombre(p.profondeur) }))
-    .filter((p) => [p.x, p.y, p.largeur, p.profondeur].every((v) => !Number.isNaN(v)) && p.largeur >= 0.6 && p.profondeur >= 0.6)
-    .slice(0, 16);
+/** Origine au coin haut gauche (d'un niveau) ; les bords proches de 0 deviennent des murs extérieurs */
+function recaler<T extends { x: number; y: number; largeur: number; profondeur: number }>(brutes: T[]) {
   if (brutes.length === 0) return [];
-
-  // origine au coin haut gauche du logement ; les bords proches de 0 deviennent des murs extérieurs
   const x0 = Math.min(...brutes.map((p) => p.x));
   const y0 = Math.min(...brutes.map((p) => p.y));
-  const recalees = brutes.map((p) => {
+  return brutes.map((p) => {
     let x = arrondir(p.x - x0);
     let y = arrondir(p.y - y0);
     if (x < 0.2) x = 0;
     if (y < 0.2) y = 0;
     return { ...p, x, y, w: arrondir(borner(p.largeur, 0.8, 15)), d: arrondir(borner(p.profondeur, 0.8, 15)) };
   });
+}
 
-  // pièces qui se chevauchent : on les sépare (la plus grande garde sa place)
-  const separees = separer(recalees);
-  recalees.length = 0;
-  recalees.push(...separees);
+/** Convertit la lecture du modèle en pièces du plan 3D. Renvoie [] si rien d'exploitable. */
+export function convertirPlan(lu: PlanLu): Piece3D[] {
+  const brutes = (Array.isArray(lu.pieces) ? lu.pieces : [])
+    .map((p) => ({ ...p, x: nombre(p.x), y: nombre(p.y), largeur: nombre(p.largeur), profondeur: nombre(p.profondeur) }))
+    .filter((p) => [p.x, p.y, p.largeur, p.profondeur].every((v) => !Number.isNaN(v)) && p.largeur >= 0.6 && p.profondeur >= 0.6)
+    .slice(0, 24);
+  if (brutes.length === 0) return [];
+
+  // niveaux (duplex, mezzanine…) : chacun a ses coordonnées, ils sont dessinés côte à côte
+  const niveauDe = (p: PieceLue) => borner(Math.round(nombre(p.niveau) || 0), 0, 3);
+  const numeros = Array.from(new Set(brutes.map(niveauDe))).sort((a, b) => a - b);
+  const plusieurs = numeros.length > 1;
+  const ECART = 1.6; // m entre deux niveaux dessinés
+  type Brute = (typeof brutes)[number];
+  const recalees: (Brute & { w: number; d: number; ox: number; niveau: number; nomNiveau?: string })[] = [];
+  let ox = 0;
+  numeros.forEach((n, rang) => {
+    const pieces = separer(recaler(brutes.filter((p) => niveauDe(p) === n)));
+    if (pieces.length === 0) return;
+    const lu1 = Array.isArray(lu.niveaux) ? lu.niveaux.find((v) => v && nombre(v.numero) === n)?.nom : undefined;
+    const nomNiveau = plusieurs ? (typeof lu1 === 'string' && lu1.trim() ? lu1.trim().slice(0, 24) : `Niveau ${rang + 1}`) : undefined;
+    recalees.push(...pieces.map((p) => ({ ...p, ox, niveau: rang, nomNiveau })));
+    ox = arrondir(ox + Math.max(...pieces.map((p) => p.x + p.w)) + ECART);
+  });
   if (recalees.length === 0) return [];
 
   // pièce principale : un séjour, sinon la plus grande pièce sèche
@@ -154,7 +187,7 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
   const aCuisine = recalees.some((p) => p.type === 'cuisine');
   let principale = recalees.find((p) => p.type === 'sejour');
   if (!principale) {
-    principale = recalees.filter((p) => p.type !== 'sdb' && p.type !== 'wc' && p.type !== 'cuisine' && p.type !== 'exterieur').sort((a, b) => surface(b) - surface(a))[0];
+    principale = recalees.filter((p) => p.type !== 'sdb' && p.type !== 'wc' && p.type !== 'cuisine' && p.type !== 'exterieur' && p.type !== 'escalier').sort((a, b) => surface(b) - surface(a))[0];
   }
 
   const compteurs: Record<string, number> = {};
@@ -187,6 +220,9 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     } else if (p.type === 'exterieur') {
       type = 'exterieur';
       id = nouvelId('exterieur');
+    } else if (p.type === 'escalier') {
+      type = 'escalier';
+      id = nouvelId('escalier');
     } else if (p.type === 'entree') {
       type = 'entree';
       id = nouvelId('entree');
@@ -196,7 +232,7 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     }
     // seules les fenêtres des murs du fond (haut et gauche) sont visibles sur la vue 3D
     const fenetres = (Array.isArray(p.fenetres) ? p.fenetres : [])
-      .filter((f) => f && p.type !== 'exterieur' && (f.mur === 'haut' || f.mur === 'gauche'))
+      .filter((f) => f && p.type !== 'exterieur' && p.type !== 'escalier' && (f.mur === 'haut' || f.mur === 'gauche'))
       .map((f) => {
         const long = f.mur === 'haut' ? p.w : p.d;
         const largeur = arrondir(borner(nombre(f.largeur) || 1, 0.5, Math.max(0.5, long - 0.3)));
@@ -206,7 +242,9 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
       .filter((f) => (f.mur === 'nord' ? p.y === 0 : p.x === 0)) // fenêtres seulement sur les murs extérieurs dessinés
       .slice(0, 3);
     const nom = (typeof p.nom === 'string' && p.nom.trim() ? p.nom.trim() : 'Pièce').slice(0, 30);
-    return { id, type, nom, x: p.x, y: p.y, w: p.w, d: p.d, fenetres };
+    const piece: Piece3D = { id, type, nom, x: arrondir(p.x + p.ox), y: p.y, w: p.w, d: p.d, fenetres };
+    if (p.nomNiveau) Object.assign(piece, { niveau: p.niveau, nomNiveau: p.nomNiveau, ox: p.ox });
+    return piece;
   });
 }
 
@@ -214,7 +252,10 @@ const m = (v: number) => v.toFixed(2).replace(/0$/, '').replace('.', ',');
 
 /** Texte pour la demande de devis : « Séjour 5,2 × 4,1 m ; Chambre 3,6 × 3 m… » */
 export function decrirePlan(pieces: Piece3D[]): string {
-  return pieces.map((p) => `${p.nom} ≈ ${m(p.w)} × ${m(p.d)} m`).join(' ; ');
+  const decrire = (ps: Piece3D[]) => ps.map((p) => `${p.nom} ≈ ${m(p.w)} × ${m(p.d)} m`).join(' ; ');
+  const noms = Array.from(new Set(pieces.map((p) => p.nomNiveau).filter((n): n is string => Boolean(n))));
+  if (noms.length < 2) return decrire(pieces);
+  return noms.map((n) => `${n} : ${decrire(pieces.filter((p) => p.nomNiveau === n))}`).join(' | ');
 }
 
 /** Relit un plan enregistré dans le navigateur (format inconnu ou abîmé : ignoré) */

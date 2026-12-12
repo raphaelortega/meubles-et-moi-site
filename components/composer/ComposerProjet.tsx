@@ -449,7 +449,9 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         {brouillon && (
           <FicheMeuble
             brouillon={brouillon}
-            pieces={pieces.map((p) => ({ id: p.id, nom: p.nom }))}
+            pieces={pieces
+              .filter((p) => p.type !== 'escalier')
+              .map((p) => ({ id: p.id, nom: p.nomNiveau && pieces.some((q) => q.nomNiveau !== p.nomNiveau) ? `${p.nom} (${p.nomNiveau})` : p.nom }))}
             onChange={setBrouillon}
             onValider={valider}
             onRetirer={brouillon.uid ? () => retirer(brouillon.uid!) : undefined}

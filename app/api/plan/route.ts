@@ -16,6 +16,7 @@ export const maxDuration = 300; // maximum du forfait Hobby (Fluid compute) ; un
 const TYPES_IMAGE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
 type TypeImage = (typeof TYPES_IMAGE)[number];
 const TAILLE_MAX = 3_200_000; // octets décodés (limite de corps des fonctions Vercel : 4,5 Mo en base64)
+const FICHIERS_MAX = 2; // un plan par niveau (duplex)
 
 // Garde-fous de coût (en plus du crédit prépayé AI Gateway, sans recharge automatique) :
 // - 3 lectures par visiteur, comptées dans un cookie ;
@@ -52,6 +53,8 @@ Types :
 - cuisine : toute zone de cuisine, y compris une cuisine ouverte, un coin cuisine ou une kitchenette dans le séjour d'un studio. Dès que le plan écrit « Cuisine », « Kitchenette », « Coin cuisine », ou dessine un évier, des plaques ou un plan de travail, crée un rectangle cuisine séparé qui couvre cette zone (le plan de travail et l'espace devant, en général 1,5 à 3 m sur 1,8 à 3 m). Le séjour occupe le reste de la pièce.
 - sejour : séjour, salon, pièce de vie, pièce principale d'un studio (hors coin cuisine).
 - chambre ; sdb (salle de bains ou salle d'eau : baignoire, douche ou lavabo dessinés) ; wc (WC séparés) ; entree ; couloir (dégagement) ; bureau ; autre (dressing, cellier, buanderie, placard…).
+- Logement sur plusieurs niveaux (duplex, triplex, mezzanine), qu'ils soient dans plusieurs fichiers, plusieurs pages ou plusieurs dessins côte à côte : niveau 0 pour le plus bas, 1 au-dessus, etc., et un nom par niveau dans niveaux (« Rez-de-chaussée », « Étage », « Mezzanine »…, comme sur le plan). Chaque niveau a ses propres coordonnées : origine au coin haut gauche de ce niveau. Ne mélange jamais les pièces de deux niveaux dans un même repère. Logement de plain-pied : un seul niveau, numéro 0.
+- escalier : la trémie de l'escalier, sur chaque niveau où il est dessiné (rectangle de sa taille, souvent 0,9 à 1 m sur 2,5 à 3 m).
 - exterieur : balcon, terrasse, loggia. Dessine-le comme une pièce, collé au logement du côté où il est sur le plan, avec ses dimensions (souvent 1 à 2 m de profondeur). Nom court : « Balcon », « Terrasse » ou « Loggia ».
 - Ignore jardins, caves, parkings et parties communes.
 - indices : pour chaque pièce, le texte et les équipements qui justifient son type.
@@ -100,28 +103,43 @@ export async function POST(request: Request) {
     );
   }
 
-  let type: string;
-  let donnees: string;
+  // un ou deux fichiers (logement sur deux niveaux : un plan par étage)
+  let fichiers: { type: string; donnees: string }[];
   try {
     const corps = await request.json();
-    type = String(corps?.type ?? '');
-    donnees = String(corps?.donnees ?? '');
+    const liste = Array.isArray(corps?.fichiers) ? corps.fichiers : [corps];
+    fichiers = liste.slice(0, FICHIERS_MAX + 1).map((f: { type?: unknown; donnees?: unknown }) => ({ type: String(f?.type ?? ''), donnees: String(f?.donnees ?? '') }));
   } catch {
     return NextResponse.json({ erreur: 'Fichier illisible.' }, { status: 400 });
   }
-  const estPdf = type === 'application/pdf';
-  if (!estPdf && !(TYPES_IMAGE as readonly string[]).includes(type)) {
-    return NextResponse.json({ erreur: 'Format non pris en charge. Envoyez une image (JPG, PNG) ou un PDF.' }, { status: 400 });
+  if (fichiers.length === 0 || fichiers.length > FICHIERS_MAX) {
+    return NextResponse.json({ erreur: `Envoyez un ou ${FICHIERS_MAX} fichiers.` }, { status: 400 });
   }
-  if (!donnees || !/^[A-Za-z0-9+/=]+$/.test(donnees) || (donnees.length * 3) / 4 > TAILLE_MAX) {
-    return NextResponse.json({ erreur: 'Fichier trop lourd (3 Mo maximum).' }, { status: 400 });
+  for (const f of fichiers) {
+    if (f.type !== 'application/pdf' && !(TYPES_IMAGE as readonly string[]).includes(f.type)) {
+      return NextResponse.json({ erreur: 'Format non pris en charge. Envoyez une image (JPG, PNG) ou un PDF.' }, { status: 400 });
+    }
+    if (!f.donnees || !/^[A-Za-z0-9+/=]+$/.test(f.donnees)) return NextResponse.json({ erreur: 'Fichier illisible.' }, { status: 400 });
+  }
+  if (fichiers.reduce((t, f) => t + (f.donnees.length * 3) / 4, 0) > TAILLE_MAX) {
+    return NextResponse.json({ erreur: 'Fichiers trop lourds (3 Mo maximum au total).' }, { status: 400 });
   }
 
-  const fichier: Anthropic.ContentBlockParam = estPdf
-    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: donnees } }
-    : { type: 'image', source: { type: 'base64', media_type: type as TypeImage, data: donnees } };
-
-  const contenu: Anthropic.ContentBlockParam[] = [fichier, { type: 'text', text: 'Voici le plan du logement. Décris ses pièces.' }];
+  const contenu: Anthropic.ContentBlockParam[] = [];
+  fichiers.forEach((f, i) => {
+    if (fichiers.length > 1) contenu.push({ type: 'text', text: `Fichier ${i + 1} sur ${fichiers.length} :` });
+    contenu.push(
+      f.type === 'application/pdf'
+        ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.donnees } }
+        : { type: 'image', source: { type: 'base64', media_type: f.type as TypeImage, data: f.donnees } },
+    );
+  });
+  contenu.push({
+    type: 'text',
+    text: fichiers.length > 1
+      ? "Voici le plan du logement en plusieurs fichiers (en général un par niveau). Décris ses pièces, niveau par niveau."
+      : 'Voici le plan du logement. Décris ses pièces.',
+  });
   const format = { type: 'json_schema' as const, schema: SCHEMA_PLAN as unknown as Record<string, unknown> };
 
   // la tentative est comptée dès maintenant : une lecture coûte, même si elle échoue
