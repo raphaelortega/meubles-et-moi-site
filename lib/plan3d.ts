@@ -20,7 +20,8 @@ export interface ArticleProjet {
   poses?: (PoseManuelle | null)[];
 }
 
-export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree' | 'autre';
+/** exterieur : balcon, terrasse ou loggia (sol extérieur, garde-corps, pas de murs) */
+export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree' | 'exterieur' | 'autre';
 interface Fenetre { mur: 'nord' | 'ouest'; centre: number; largeur: number }
 export interface Piece3D { id: string; type: TypePiece; nom: string; x: number; y: number; w: number; d: number; fenetres: Fenetre[] }
 
@@ -87,6 +88,9 @@ export function pieceParDefaut(zone: ZoneId, pieces: Piece3D[]): string | null {
       return 'sdb';
     case 'entree':
       return existe('entree') ? 'entree' : principale;
+    case 'exterieur':
+      // sans balcon sur le plan, le mobilier d'extérieur est dessiné dans la pièce principale
+      return pieces.find((p) => p.type === 'exterieur')?.id ?? principale;
     default:
       return null;
   }
@@ -110,7 +114,9 @@ const HAUTEUR_MUR = 2.6;
 interface Rect { x0: number; y0: number; x1: number; y1: number; h: number; cle?: string; souple?: boolean; repas?: Repas }
 /** Une chaise peut se glisser un peu sous une table */
 type Repas = 'table' | 'chaise';
-const repasDe = (meubleId: string): Repas | undefined => (meubleId === 'table-manger' ? 'table' : meubleId === 'chaise' ? 'chaise' : undefined);
+const TABLES = ['table-manger', 'table-jardin'];
+const CHAISES = ['chaise', 'chaise-jardin'];
+const repasDe = (meubleId: string): Repas | undefined => (TABLES.includes(meubleId) ? 'table' : CHAISES.includes(meubleId) ? 'chaise' : undefined);
 interface OptionsLibre { souple?: boolean; ignorer?: string; repas?: Repas }
 interface Place { article: ArticleProjet; m: Modele; rot: Rotation; x: number; y: number; z: number; fw: number; fd: number; occupes: number }
 interface Pose { rot: Rotation; x: number; y: number }
@@ -441,6 +447,32 @@ function composer(s: Salle, instances: Instance[]) {
   };
   const { type, w, d } = s.p;
 
+  /** Table posée (ou déjà déplacée à la main) et chaises autour, sur les places libres */
+  const tableEtChaises = (tableId: string, chaiseId: string, positions: (m: Modele) => Pose[]) => {
+    const table = prendre(tableId);
+    // table déplacée à la main : les chaises sans place se mettent quand même autour
+    const tableManuelle = table ? undefined : s.places.find((k) => k.article.meubleId === tableId);
+    if (!table && !tableManuelle) return;
+    const pl = tableManuelle ?? (table && s.essayer(table.article, table.m, positions(table.m)));
+    if (!pl) {
+      if (table) reste.add(table);
+      return;
+    }
+    const chaises = instances.filter((i) => i.article.meubleId === chaiseId && reste.has(i));
+    const poses = chaisesAutour(pl, chaises.length);
+    const prises = new Set<number>();
+    chaises.forEach((c) => {
+      // première place libre autour de la table (pas sur un meuble déplacé à la main)
+      const k = poses.findIndex((p, j) => !prises.has(j) && s.libre({ ...s.rect(c.m, p), h: 0 }, { souple: true, ignorer: pl.article.uid, repas: 'chaise' }));
+      if (k < 0) return;
+      prises.add(k);
+      s.placer(c.article, c.m, poses[k], 0, false);
+      s.occ.push({ ...s.rect(c.m, poses[k]), cle: c.article.uid, souple: true, repas: 'chaise' });
+      reste.delete(c);
+    });
+    if (!tableManuelle) s.occ.push({ x0: pl.x - 0.35, y0: pl.y - 0.35, x1: pl.x + pl.fw + 0.35, y1: pl.y + pl.fd + 0.35, h: 0.9, souple: true });
+  };
+
   // cuisine et salle de bains : éléments fixes
   if (type === 'cuisine') (s.murOuest && !s.murNord ? cuisineContreOuest(s, instances) : construireCuisine(s, instances, M, w - 2 * M, s.murNord)).forEach((i) => reste.delete(i));
   if (type === 'studio') construireCuisine(s, instances, w - 3.15, 3.05, true).forEach((i) => reste.delete(i));
@@ -453,7 +485,7 @@ function composer(s: Salle, instances: Instance[]) {
     const r = s.rect(i.m, pose);
     if (i.m.placement === 'tapis' ? !dansLaPiece(s.p, r) : !s.libre(r, { repas: repasDe(i.article.meubleId) })) {
       // une chaise qui ne tient plus revient autour de la table plutôt que contre un mur
-      if (i.article.meubleId === 'chaise') i.pose = null;
+      if (CHAISES.includes(i.article.meubleId)) i.pose = null;
       continue;
     }
     s.placer(i.article, i.m, pose, 0, i.m.placement !== 'tapis');
@@ -518,29 +550,14 @@ function composer(s: Salle, instances: Instance[]) {
       const { fw } = emprise(mtv.m, 270);
       if (!s.essayer(mtv.article, mtv.m, [s.centre(mtv.m, xTv + fw / 2, cySalon, 270), s.nord(mtv.m, xSalon + 0.6)])) reste.add(mtv);
     }
-    const table = prendre('table-manger');
-    // table déplacée à la main : les chaises sans place se mettent quand même autour
-    const tableManuelle = table ? undefined : s.places.find((k) => k.article.meubleId === 'table-manger');
-    if (table || tableManuelle) {
-      const cx = type === 'studio' ? 4.55 : (xTv + 0.6 + w) / 2;
-      const cy = type === 'studio' ? 2.45 : d / 2 + 0.35;
-      const pl = tableManuelle ?? (table && s.essayer(table.article, table.m, [s.centre(table.m, cx, cy, 0), s.centre(table.m, cx, cy + 0.4, 0), s.centre(table.m, cx - 0.4, cy, 0)]));
-      if (pl) {
-        const chaises = instances.filter((i) => i.article.meubleId === 'chaise' && reste.has(i));
-        const poses = chaisesAutour(pl, chaises.length);
-        const prises = new Set<number>();
-        chaises.forEach((c) => {
-          // première place libre autour de la table (pas sur un meuble déplacé à la main)
-          const k = poses.findIndex((p, j) => !prises.has(j) && s.libre({ ...s.rect(c.m, p), h: 0 }, { souple: true, ignorer: pl.article.uid, repas: 'chaise' }));
-          if (k < 0) return;
-          prises.add(k);
-          s.placer(c.article, c.m, poses[k], 0, false);
-          s.occ.push({ ...s.rect(c.m, poses[k]), cle: c.article.uid, souple: true, repas: 'chaise' });
-          reste.delete(c);
-        });
-        if (!tableManuelle) s.occ.push({ x0: pl.x - 0.35, y0: pl.y - 0.35, x1: pl.x + pl.fw + 0.35, y1: pl.y + pl.fd + 0.35, h: 0.9, souple: true });
-      } else if (table) reste.add(table);
-    }
+    const cx = type === 'studio' ? 4.55 : (xTv + 0.6 + w) / 2;
+    const cy = type === 'studio' ? 2.45 : d / 2 + 0.35;
+    tableEtChaises('table-manger', 'chaise', (m) => [s.centre(m, cx, cy, 0), s.centre(m, cx, cy + 0.4, 0), s.centre(m, cx - 0.4, cy, 0)]);
+  }
+
+  // balcon, terrasse : table de jardin au centre, chaises de jardin autour
+  if (type === 'exterieur') {
+    tableEtChaises('table-jardin', 'chaise-jardin', (m) => [s.centre(m, w / 2, d / 2, 0), s.centre(m, w / 2, d / 2, 90)]);
   }
 
   // bureau : chaise devant le bureau
@@ -644,6 +661,48 @@ export const lireCle = (cle: string): { uid: string; k: number } => {
   return i < 0 ? { uid: cle, k: 0 } : { uid: cle.slice(0, i), k: Number(cle.slice(i + 1)) || 0 };
 };
 
+const DALLE = '#CFC7B8';
+const JOINT = '#BDB4A4';
+const GARDE_CORPS = '#55595C';
+
+/**
+ * Balcon ou terrasse : sol en dalles, sans murs. Côté logement, une façade basse comme les cloisons ;
+ * sur les côtés qui donnent dehors, un garde-corps fin (montants et main courante).
+ */
+function dessinerExterieur(p: Piece3D, pieces: Piece3D[], prims: Prim[]) {
+  prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, DALLE));
+  for (let x = 0.6; x < p.w - 0.05; x += 0.6) prims.push(box(p.x + x - 0.005, p.y, 0, 0.01, p.d, 0.002, JOINT));
+  for (let y = 0.6; y < p.d - 0.05; y += 0.6) prims.push(box(p.x, p.y + y - 0.005, 0, p.w, 0.01, 0.002, JOINT));
+  // longueur d'un côté partagée avec une autre pièce
+  const touche = (cote: 'nord' | 'sud' | 'ouest' | 'est') =>
+    pieces.some((q) => {
+      if (q === p || q.type === 'exterieur') return false;
+      const recouvreX = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > 0.3;
+      const recouvreY = Math.min(p.y + p.d, q.y + q.d) - Math.max(p.y, q.y) > 0.3;
+      if (cote === 'nord') return recouvreX && Math.abs(q.y + q.d - p.y) < 0.15;
+      if (cote === 'sud') return recouvreX && Math.abs(q.y - (p.y + p.d)) < 0.15;
+      if (cote === 'ouest') return recouvreY && Math.abs(q.x + q.w - p.x) < 0.15;
+      return recouvreY && Math.abs(q.x - (p.x + p.w)) < 0.15;
+    });
+  const H = 1.0;
+  const rambarde = (x0: number, y0: number, long: number, horizontal: boolean) => {
+    const n = Math.max(1, Math.round(long / 0.9));
+    for (let k = 0; k <= n; k++) {
+      const t = (long * k) / n - (k === n ? 0.04 : 0);
+      prims.push(horizontal ? box(x0 + t, y0, 0, 0.04, 0.04, H - 0.04, GARDE_CORPS) : box(x0, y0 + t, 0, 0.04, 0.04, H - 0.04, GARDE_CORPS));
+    }
+    prims.push(horizontal ? box(x0, y0, H - 0.04, long, 0.04, 0.04, GARDE_CORPS) : box(x0, y0, H - 0.04, 0.04, long, 0.04, GARDE_CORPS));
+  };
+  // côtés nord et ouest : façade basse si le logement est derrière, sinon garde-corps
+  if (touche('nord')) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
+  else rambarde(p.x, p.y, p.w, true);
+  if (touche('ouest')) prims.push(box(p.x - 0.04, p.y + 0.04, 0, 0.08, p.d - 0.04, 0.3, CLOISON));
+  else rambarde(p.x, p.y + 0.04, p.d - 0.04, false);
+  // côtés sud et est (au premier plan) : garde-corps seulement s'ils donnent dehors (sinon la pièce voisine dessine sa cloison)
+  if (!touche('sud')) rambarde(p.x, p.y + p.d - 0.04, p.w, true);
+  if (!touche('est')) rambarde(p.x + p.w - 0.04, p.y + 0.04, p.d - 0.08, false);
+}
+
 export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): Scene {
   const prims: Prim[] = [];
   const etiquettes: Scene['etiquettes'] = [];
@@ -652,6 +711,12 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[]): S
   const obstacles: Scene['obstacles'] = {};
 
   for (const p of pieces) {
+    if (p.type === 'exterieur') {
+      dessinerExterieur(p, pieces, prims);
+      const [ex, ey] = proj(p.x + p.w / 2, p.y + p.d - 0.2, 0);
+      etiquettes.push({ nom: p.nom, x: ex, y: ey });
+      continue;
+    }
     const sol = p.type === 'cuisine' || p.type === 'sdb' ? CARRELAGE : PARQUET;
     prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, sol));
     if (p.y === 0) prims.push(box(p.x, -0.12, -0.12, p.w, 0.12, HAUTEUR_MUR + 0.12, MUR));

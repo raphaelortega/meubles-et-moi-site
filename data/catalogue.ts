@@ -8,7 +8,7 @@
 // Pour ajouter un meuble : l'ajouter dans MEUBLES ; s'il doit apparaître sur le plan 3D,
 // lui donner un dessin dans lib/modeles3d.ts (même id), sinon il figure seulement dans la liste.
 
-export type ZoneId = 'salon' | 'repas' | 'cuisine' | 'chambre' | 'bureau' | 'sdb' | 'entree' | 'maison';
+export type ZoneId = 'salon' | 'repas' | 'cuisine' | 'chambre' | 'bureau' | 'sdb' | 'entree' | 'exterieur' | 'maison';
 
 export const ZONES: { id: ZoneId; nom: string }[] = [
   { id: 'salon', nom: 'Salon' },
@@ -18,6 +18,7 @@ export const ZONES: { id: ZoneId; nom: string }[] = [
   { id: 'bureau', nom: 'Bureau' },
   { id: 'sdb', nom: 'Salle de bains' },
   { id: 'entree', nom: 'Entrée' },
+  { id: 'exterieur', nom: 'Balcon & terrasse' },
   { id: 'maison', nom: 'Linge & maison' },
 ];
 
@@ -91,6 +92,9 @@ const taille = (valeurs: string[], defaut = valeurs[0], label = 'Taille') => cho
 
 const M_BOIS = ['Bois', 'Métal', 'Rotin'];
 const M_TABLE = ['Bois', 'Verre', 'Métal', 'Marbre'];
+// Mobilier d'extérieur : matières et couleurs courantes en seconde main
+const M_JARDIN = ['Métal', 'Bois', 'Résine', 'Rotin'];
+const C_JARDIN = ['Noir', 'Blanc', 'Gris', 'Marron', 'Vert'];
 const M_ASSISE = ['Tissu', 'Velours', 'Cuir', 'Simili cuir'];
 
 // ---------------------------------------------------------------------------
@@ -172,6 +176,20 @@ export const MEUBLES: Meuble[] = [
   { id: 'meuble-chaussures', nom: 'Meuble à chaussures', zone: 'entree', options: [matiere(['Bois', 'Métal']), couleurs('Blanc')] },
   { id: 'porte-manteau', nom: 'Porte-manteau sur pied', zone: 'entree', options: [couleurs()] },
   { id: 'vide-poche', nom: 'Vide-poche & boîte à clés', zone: 'entree', options: [] },
+
+  // ----- Balcon & terrasse -----
+  {
+    id: 'table-jardin', nom: 'Table de jardin', zone: 'exterieur',
+    options: [choix('places', 'Nombre de places', ['2 places', '4 places', '6 places'], '2 places'), choix('forme', 'Forme', ['Ronde', 'Rectangulaire']), matiere(['Métal', 'Bois', 'Résine']), couleurs('Noir', C_JARDIN)],
+  },
+  { id: 'chaise-jardin', nom: 'Chaise de jardin', zone: 'exterieur', quantiteDefaut: 2, options: [choix('type', 'Type', ['Classique', 'Pliante']), matiere(['Métal', 'Bois', 'Résine']), couleurs('Noir', C_JARDIN)] },
+  { id: 'fauteuil-jardin', nom: 'Fauteuil de jardin', zone: 'exterieur', options: [matiere(M_JARDIN), couleurs('Marron', C_JARDIN)] },
+  { id: 'canape-jardin', nom: 'Canapé / banquette de jardin', zone: 'exterieur', options: [choix('places', 'Nombre de places', ['2 places', '3 places']), matiere(M_JARDIN), couleurs('Gris', C_JARDIN)] },
+  { id: 'table-basse-jardin', nom: 'Table basse de jardin', zone: 'exterieur', options: [matiere(['Métal', 'Bois', 'Résine']), couleurs('Marron', C_JARDIN)] },
+  { id: 'transat', nom: 'Transat / bain de soleil', zone: 'exterieur', options: [choix('type', 'Type', ['Transat pliant', 'Bain de soleil']), couleurs('Beige', ['Beige', 'Blanc', 'Gris', 'Noir', 'Marron'])] },
+  { id: 'parasol', nom: 'Parasol avec pied', zone: 'exterieur', aide: 'Posé sur un pied lesté, sans fixation.', options: [couleurs('Beige', ['Beige', 'Blanc', 'Gris', 'Vert', 'Terracotta'])] },
+  { id: 'jardiniere', nom: "Jardinière / plantes d'extérieur", zone: 'exterieur', options: [taille(['Petite', 'Grande'], 'Grande'), couleurs('Gris', ['Gris', 'Noir', 'Blanc', 'Terracotta', 'Marron'])] },
+  { id: 'tapis-exterieur', nom: "Tapis d'extérieur", zone: 'exterieur', options: [taille(['Petit (≈ 120 × 170)', 'Moyen (≈ 160 × 230)'], 'Petit (≈ 120 × 170)'), couleurs('Gris', C_TEXTILE)] },
 
   // ----- Linge & maison (listés, pas dessinés sur le plan) -----
   { id: 'vaisselle', nom: 'Vaisselle (assiettes, bols)', zone: 'maison', options: [choix('personnes', 'Pour', PERSONNES, '4 personnes')] },

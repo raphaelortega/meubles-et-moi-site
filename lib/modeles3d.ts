@@ -574,6 +574,90 @@ const videPoche: Fabrique = () => ({ w: 0.22, d: 0.16, h: 0.05, placement: 'surf
 
 // --- table des dessins -----------------------------------------------------------
 
+// --- balcon & terrasse ----------------------------------------------------------
+
+const tableJardin: Fabrique = (o) => {
+  const { w, d, ronde } = dimensionsTable({ ...o, places: o.places === '6 places' ? '6 places' : o.places === '4 places' ? '4 places' : '2 places' });
+  const c = teinte(o.couleur, NOIR);
+  const pc = assombrir(c, 0.15);
+  if (ronde) return { w, d, h: 0.74, dessus: 0.74, placement: 'sol', prims: [cyl(w / 2, d / 2, 0, 0.18, 0.03, pc), cyl(w / 2, d / 2, 0.03, 0.04, 0.68, pc), cyl(w / 2, d / 2, 0.71, w / 2, 0.03, c)] };
+  return { w, d, h: 0.74, dessus: 0.74, placement: 'sol', prims: [...pieds(w, d, 0.71, pc, 0.04, 0.05), box(0, 0, 0.71, w, d, 0.03, c)] };
+};
+
+const chaiseJardin: Fabrique = (o) => {
+  const c = teinte(o.couleur, NOIR);
+  const W = 0.44;
+  const D = 0.46;
+  const p: Prim[] = [...pieds(W, D, 0.44, assombrir(c, 0.15), 0.025, 0.03)];
+  p.push(box(0, 0.05, 0.44, W, D - 0.05, 0.03, c));
+  // dossier à lattes
+  for (let k = 0; k < 3; k++) p.push(box(0.02, 0, 0.52 + k * 0.13, W - 0.04, 0.04, 0.07, c));
+  p.push(box(0.02, 0, 0.44, 0.03, 0.04, 0.46, c), box(W - 0.05, 0, 0.44, 0.03, 0.04, 0.46, c));
+  return { w: W, d: D, h: 0.9, prims: p, placement: 'sol' };
+};
+
+const COUSSIN = '#E9E1D2';
+
+/** Assise basse de jardin (fauteuil ou banquette) : structure, coussins d'assise et de dossier */
+function salonJardin(W: number, o: Opts): Modele {
+  const c = o._matiere === 'Rotin' ? teinte('Rotin', '#C9A46A') : teinte(o.couleur, '#7A5134');
+  const D = 0.72;
+  const p: Prim[] = [box(0, 0, 0, W, D, 0.3, c)];
+  p.push(box(0, 0, 0.3, W, 0.14, 0.42, c));
+  p.push(box(0, 0.14, 0.3, 0.1, D - 0.14, 0.22, c), box(W - 0.1, 0.14, 0.3, 0.1, D - 0.14, 0.22, c));
+  p.push(box(0.1, 0.14, 0.3, W - 0.2, D - 0.16, 0.1, COUSSIN));
+  p.push(box(0.12, 0.14, 0.4, W - 0.24, 0.12, 0.28, eclaircir(COUSSIN, 0.04)));
+  return { w: W, d: D, h: 0.72, prims: p, placement: 'sol' };
+}
+
+const fauteuilJardin: Fabrique = (o) => salonJardin(0.72, o);
+const canapeJardin: Fabrique = (o) => salonJardin(o.places === '3 places' ? 1.8 : 1.35, o);
+
+const tableBasseJardin: Fabrique = (o) => {
+  const c = teinte(o.couleur, '#7A5134');
+  return { w: 0.9, d: 0.5, h: 0.4, dessus: 0.4, placement: 'sol', prims: [...pieds(0.9, 0.5, 0.36, assombrir(c, 0.15), 0.04, 0.04), box(0, 0, 0.36, 0.9, 0.5, 0.04, c)] };
+};
+
+const transat: Fabrique = (o) => {
+  const toile = teinte(o.couleur, '#D9C6A5');
+  const bois = '#B88A5A';
+  const W = 0.62;
+  const p: Prim[] = [];
+  if (o.type === 'Bain de soleil') {
+    const D = 1.9;
+    p.push(...pieds(W, D, 0.28, bois, 0.05, 0.05), box(0, 0.5, 0.28, W, D - 0.5, 0.06, bois), box(0.04, 0.52, 0.34, W - 0.08, D - 0.56, 0.05, toile));
+    // dossier relevé côté arrière (vers -y), en marches pour rester lisible en vue isométrique
+    for (let k = 0; k < 4; k++) p.push(box(0.04, 0.5 - (k + 1) * 0.12, 0.28 + k * 0.1, W - 0.08, 0.12, 0.12, toile));
+    return { w: W, d: D, h: 0.72, prims: p, placement: 'sol' };
+  }
+  const D = 1.2;
+  p.push(box(0, 0, 0, 0.04, D, 0.3, bois), box(W - 0.04, 0, 0, 0.04, D, 0.3, bois));
+  p.push(box(0.04, 0.45, 0.22, W - 0.08, D - 0.45, 0.04, toile));
+  for (let k = 0; k < 4; k++) p.push(box(0.04, 0.45 - (k + 1) * 0.1, 0.26 + k * 0.15, W - 0.08, 0.1, 0.15, toile));
+  return { w: W, d: D, h: 0.9, prims: p, placement: 'sol' };
+};
+
+const parasol: Fabrique = (o) => {
+  const toile = teinte(o.couleur, '#D9C6A5');
+  const R = 0.75;
+  return {
+    w: 0.5, d: 0.5, h: 2.3, placement: 'sol',
+    prims: [box(0.05, 0.05, 0, 0.4, 0.4, 0.1, '#6B6E70'), box(0.23, 0.23, 0.1, 0.04, 0.04, 2.0, '#E8E4DC'), cyl(0.25, 0.25, 2.1, R, 0.06, toile), cyl(0.25, 0.25, 2.16, R * 0.55, 0.08, eclaircir(toile, 0.05)), cyl(0.25, 0.25, 2.24, 0.12, 0.06, toile)],
+  };
+};
+
+const jardiniere: Fabrique = (o) => {
+  const bac = teinte(o.couleur, '#8C8E91');
+  const vert = '#5E7F4E';
+  if (o.taille === 'Petite') return { w: 0.4, d: 0.4, h: 0.75, placement: 'sol', prims: [cyl(0.2, 0.2, 0, 0.17, 0.36, bac), sph(0.2, 0.2, 0.52, 0.22, vert)] };
+  return { w: 0.9, d: 0.36, h: 0.85, placement: 'mur', prims: [box(0, 0, 0, 0.9, 0.36, 0.4, bac), sph(0.2, 0.18, 0.55, 0.2, vert), sph(0.45, 0.18, 0.6, 0.24, '#6E9160'), sph(0.7, 0.18, 0.55, 0.2, vert)] };
+};
+
+const tapisExterieur: Fabrique = (o) => {
+  const [W, D] = o.taille?.startsWith('Moyen') ? [2.3, 1.6] : [1.7, 1.2];
+  return tapis(W, D, false, teinte(o.couleur, '#9C9A96'));
+};
+
 const MODELES: Record<string, Fabrique> = {
   canape, fauteuil, pouf, 'table-basse': tableBasse, 'table-appoint': tableAppoint, 'meuble-tv': meubleTv, television,
   bibliotheque, 'etagere-murale': etagereMurale, buffet, console: consoleM, 'tapis-salon': tapisSalon, lampadaire,
@@ -590,6 +674,8 @@ const MODELES: Record<string, Fabrique> = {
   bureau, 'chaise-bureau': chaiseBureau, 'lampe-bureau': lampeBureau, caisson: caissonBureau, 'etagere-bureau': etagereBureau,
   'lave-linge': laveLinge, 'seche-linge': secheLinge, 'meuble-vasque': meubleVasque, 'colonne-sdb': colonne,
   'miroir-sdb': miroirSdb, 'panier-linge': panierLinge, 'tapis-bain': tapisBain, etendoir,
+  'table-jardin': tableJardin, 'chaise-jardin': chaiseJardin, 'fauteuil-jardin': fauteuilJardin, 'canape-jardin': canapeJardin,
+  'table-basse-jardin': tableBasseJardin, transat, parasol, jardiniere, 'tapis-exterieur': tapisExterieur,
   'meuble-chaussures': meubleChaussures, 'porte-manteau': porteManteau, 'miroir-entree': (o) => miroirMural(o, 'Moyen'), 'vide-poche': videPoche,
 };
 

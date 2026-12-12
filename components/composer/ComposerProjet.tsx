@@ -18,6 +18,9 @@ import { PLANS_MAX } from '@/lib/planImporte';
 // NEXT_PUBLIC_IMPORT_PLAN=non sur Vercel (la politique de confidentialité suit la même variable).
 const IMPORT_PLAN = process.env.NEXT_PUBLIC_IMPORT_PLAN !== 'non';
 
+/** Les chaises qui suivent chaque table quand on la déplace */
+const CHAISE_DE: Record<string, string> = { 'table-manger': 'chaise', 'table-jardin': 'chaise-jardin' };
+
 const ICONES: Record<string, React.ElementType> = {
   vaisselle: Utensils, couverts: Utensils, ustensiles: Utensils, 'verres-tasses': GlassWater,
   'linge-cuisine': Shirt, 'linge-toilette': Shirt, 'oreillers-couettes': BedDouble,
@@ -150,9 +153,10 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
       figees.set(x.uid, poses);
     }
     // les chaises autour de la table la suivent : elles se replacent autour de sa nouvelle position
-    if (m.meubleId === 'table-manger') {
+    const chaiseDeLaTable = CHAISE_DE[m.meubleId];
+    if (chaiseDeLaTable) {
       const pres = (c: MeubleScene) => c.piece === m.piece && c.x < m.x + Math.max(m.w, m.d) + 0.7 && c.x > m.x - 0.9 && c.y < m.y + Math.max(m.w, m.d) + 0.7 && c.y > m.y - 0.9;
-      for (const c of meubles.filter((c) => c.meubleId === 'chaise' && pres(c))) {
+      for (const c of meubles.filter((c) => c.meubleId === chaiseDeLaTable && pres(c))) {
         const poses = figees.get(c.uid);
         if (poses) poses[c.k] = null;
       }
@@ -166,7 +170,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           return { ...a, poses };
         }
         // la table change de pièce : ses chaises la suivent
-        if (m.meubleId === 'table-manger' && piece !== m.piece && a.meubleId === 'chaise' && a.piece === m.piece) return { ...a, piece, poses: undefined };
+        if (chaiseDeLaTable && piece !== m.piece && a.meubleId === chaiseDeLaTable && a.piece === m.piece) return { ...a, piece, poses: undefined };
         const poses = figees.get(a.uid);
         return poses ? { ...a, poses } : a;
       }),

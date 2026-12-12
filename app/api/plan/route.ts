@@ -52,7 +52,8 @@ Types :
 - cuisine : toute zone de cuisine, y compris une cuisine ouverte, un coin cuisine ou une kitchenette dans le séjour d'un studio. Dès que le plan écrit « Cuisine », « Kitchenette », « Coin cuisine », ou dessine un évier, des plaques ou un plan de travail, crée un rectangle cuisine séparé qui couvre cette zone (le plan de travail et l'espace devant, en général 1,5 à 3 m sur 1,8 à 3 m). Le séjour occupe le reste de la pièce.
 - sejour : séjour, salon, pièce de vie, pièce principale d'un studio (hors coin cuisine).
 - chambre ; sdb (salle de bains ou salle d'eau : baignoire, douche ou lavabo dessinés) ; wc (WC séparés) ; entree ; couloir (dégagement) ; bureau ; autre (dressing, cellier, buanderie, placard…).
-- Ignore balcons, terrasses, loggias, jardins, caves et parkings.
+- exterieur : balcon, terrasse, loggia. Dessine-le comme une pièce, collé au logement du côté où il est sur le plan, avec ses dimensions (souvent 1 à 2 m de profondeur). Nom court : « Balcon », « Terrasse » ou « Loggia ».
+- Ignore jardins, caves, parkings et parties communes.
 - indices : pour chaque pièce, le texte et les équipements qui justifient son type.
 - Fenêtres et portes-fenêtres : mur (haut, bas, gauche, droite de la pièce), position du centre en mètres depuis le début du mur (depuis la gauche pour haut et bas, depuis le haut pour gauche et droite), largeur en mètres.
 - Noms courts en français, comme sur le plan (« Séjour », « Cuisine », « Chambre 1 », « Salle d'eau »…).

@@ -3,7 +3,7 @@
 // du plan 3D (lib/plan3d.ts). La reproduction est approximative : une illustration, pas un relevé.
 import type { Piece3D, TypePiece } from './plan3d';
 
-export const TYPES_LUS = ['sejour', 'cuisine', 'chambre', 'sdb', 'wc', 'entree', 'couloir', 'bureau', 'autre'] as const;
+export const TYPES_LUS = ['sejour', 'cuisine', 'chambre', 'sdb', 'wc', 'entree', 'couloir', 'bureau', 'exterieur', 'autre'] as const;
 export type TypeLu = (typeof TYPES_LUS)[number];
 export const MURS_LUS = ['haut', 'bas', 'gauche', 'droite'] as const;
 
@@ -154,7 +154,7 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
   const aCuisine = recalees.some((p) => p.type === 'cuisine');
   let principale = recalees.find((p) => p.type === 'sejour');
   if (!principale) {
-    principale = recalees.filter((p) => p.type !== 'sdb' && p.type !== 'wc' && p.type !== 'cuisine').sort((a, b) => surface(b) - surface(a))[0];
+    principale = recalees.filter((p) => p.type !== 'sdb' && p.type !== 'wc' && p.type !== 'cuisine' && p.type !== 'exterieur').sort((a, b) => surface(b) - surface(a))[0];
   }
 
   const compteurs: Record<string, number> = {};
@@ -184,6 +184,9 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     } else if (p.type === 'sdb') {
       type = 'sdb';
       id = nouvelId('sdb');
+    } else if (p.type === 'exterieur') {
+      type = 'exterieur';
+      id = nouvelId('exterieur');
     } else if (p.type === 'entree') {
       type = 'entree';
       id = nouvelId('entree');
@@ -193,7 +196,7 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     }
     // seules les fenêtres des murs du fond (haut et gauche) sont visibles sur la vue 3D
     const fenetres = (Array.isArray(p.fenetres) ? p.fenetres : [])
-      .filter((f) => f && (f.mur === 'haut' || f.mur === 'gauche'))
+      .filter((f) => f && p.type !== 'exterieur' && (f.mur === 'haut' || f.mur === 'gauche'))
       .map((f) => {
         const long = f.mur === 'haut' ? p.w : p.d;
         const largeur = arrondir(borner(nombre(f.largeur) || 1, 0.5, Math.max(0.5, long - 0.3)));

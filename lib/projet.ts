@@ -67,7 +67,7 @@ export function ajouterMinimumLegal(articles: ArticleProjet[], pieces: Piece3D[]
   let chambres = pieces.filter((p) => p.type === 'chambre' || p.type === 'studio').map((p) => p.id);
   // sans chambre (studio importé avec une cuisine à part) : le coin nuit est dans le séjour
   if (chambres.length === 0) {
-    const principale = pieces.find((p) => p.type === 'sejour') ?? pieces.find((p) => p.type !== 'cuisine' && p.type !== 'sdb');
+    const principale = pieces.find((p) => p.type === 'sejour') ?? pieces.find((p) => p.type !== 'cuisine' && p.type !== 'sdb' && p.type !== 'exterieur');
     if (principale) chambres = [principale.id];
   }
   const ajouts: ArticleProjet[] = [];
