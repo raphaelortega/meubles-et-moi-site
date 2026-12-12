@@ -11,6 +11,8 @@ import {
   ArrowRight,
   ArrowLeft,
   Sofa,
+  Phone,
+  PhoneCall,
 } from 'lucide-react';
 import { submitLead } from '@/lib/supabase';
 import { getAttributionSummary } from '@/lib/attribution';
@@ -766,13 +768,50 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                       <p className="text-center text-[11px] text-[#063B39]/60">
                         Canapé, lit, table, couleurs, matières… et votre appartement se meuble sous vos yeux.
                       </p>
+                    </div>
+
+                    {/* Alternative bien visible : ne pas composer sa liste et parler directement avec nous */}
+                    <div className="flex items-center gap-3 pt-1" aria-hidden="true">
+                      <span className="h-px flex-1 bg-stone-200" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#063B39]/50">ou</span>
+                      <span className="h-px flex-1 bg-stone-200" />
+                    </div>
+                    <div className="rounded-3xl border-2 border-[#063B39]/15 bg-[#063B39]/[0.04] p-4 sm:p-5">
+                      <div className="flex items-start gap-3">
+                        <span className="shrink-0 w-10 h-10 rounded-full bg-[#063B39] text-white flex items-center justify-center">
+                          <PhoneCall className="w-5 h-5" />
+                        </span>
+                        <div>
+                          <p className="font-display font-bold text-sm sm:text-base text-[#063B39]">Pas envie de choisir vos meubles&nbsp;?</p>
+                          <p className="text-xs text-[#063B39]/70 mt-0.5 leading-relaxed">
+                            Parlez-en directement avec nous : on vous pose les bonnes questions et on s’occupe du reste.
+                          </p>
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setEtape(3)}
-                        className="w-full py-2 text-xs font-semibold text-[#063B39]/55 hover:text-[#063B39] underline underline-offset-4"
+                        className="mt-4 w-full py-3.5 px-6 rounded-full bg-[#063B39] hover:bg-[#0A4D4A] text-white font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
-                        Passer : je préfère en parler directement avec vous
+                        <PhoneCall className="w-4 h-4" />
+                        <span>Être rappelé<span className="hidden sm:inline">, sans choisir mes meubles</span></span>
                       </button>
+                      <div className="mt-2.5 grid grid-cols-2 gap-2">
+                        <a
+                          href="tel:0783276352"
+                          className="py-2.5 px-3 rounded-full border border-[#063B39]/20 bg-white hover:border-[#063B39]/40 text-[#063B39] font-display font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Phone className="w-3.5 h-3.5 text-[#C55D45]" />
+                          <span>07 83 27 63 52</span>
+                        </a>
+                        <a
+                          href="tel:0782622129"
+                          className="py-2.5 px-3 rounded-full border border-[#063B39]/20 bg-white hover:border-[#063B39]/40 text-[#063B39] font-display font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Phone className="w-3.5 h-3.5 text-[#C55D45]" />
+                          <span>07 82 62 21 29</span>
+                        </a>
+                      </div>
                     </div>
                   </div>
                 ) : (
