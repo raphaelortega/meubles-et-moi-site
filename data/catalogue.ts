@@ -188,8 +188,6 @@ export const MEUBLES: Meuble[] = [
   { id: 'table-basse-jardin', nom: 'Table basse de jardin', zone: 'exterieur', options: [matiere(['Métal', 'Bois', 'Résine']), couleurs('Marron', C_JARDIN)] },
   { id: 'transat', nom: 'Transat / bain de soleil', zone: 'exterieur', options: [choix('type', 'Type', ['Transat pliant', 'Bain de soleil']), couleurs('Beige', ['Beige', 'Blanc', 'Gris', 'Noir', 'Marron'])] },
   { id: 'parasol', nom: 'Parasol avec pied', zone: 'exterieur', aide: 'Posé sur un pied lesté, sans fixation.', options: [couleurs('Beige', ['Beige', 'Blanc', 'Gris', 'Vert', 'Terracotta'])] },
-  { id: 'jardiniere', nom: "Jardinière / plantes d'extérieur", zone: 'exterieur', options: [taille(['Petite', 'Grande'], 'Grande'), couleurs('Gris', ['Gris', 'Noir', 'Blanc', 'Terracotta', 'Marron'])] },
-  { id: 'tapis-exterieur', nom: "Tapis d'extérieur", zone: 'exterieur', options: [taille(['Petit (≈ 120 × 170)', 'Moyen (≈ 160 × 230)'], 'Petit (≈ 120 × 170)'), couleurs('Gris', C_TEXTILE)] },
 
   // ----- Linge & maison (listés, pas dessinés sur le plan) -----
   { id: 'vaisselle', nom: 'Vaisselle (assiettes, bols)', zone: 'maison', options: [choix('personnes', 'Pour', PERSONNES, '4 personnes')] },

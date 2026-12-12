@@ -646,18 +646,6 @@ const parasol: Fabrique = (o) => {
   };
 };
 
-const jardiniere: Fabrique = (o) => {
-  const bac = teinte(o.couleur, '#8C8E91');
-  const vert = '#5E7F4E';
-  if (o.taille === 'Petite') return { w: 0.4, d: 0.4, h: 0.75, placement: 'sol', prims: [cyl(0.2, 0.2, 0, 0.17, 0.36, bac), sph(0.2, 0.2, 0.52, 0.22, vert)] };
-  return { w: 0.9, d: 0.36, h: 0.85, placement: 'mur', prims: [box(0, 0, 0, 0.9, 0.36, 0.4, bac), sph(0.2, 0.18, 0.55, 0.2, vert), sph(0.45, 0.18, 0.6, 0.24, '#6E9160'), sph(0.7, 0.18, 0.55, 0.2, vert)] };
-};
-
-const tapisExterieur: Fabrique = (o) => {
-  const [W, D] = o.taille?.startsWith('Moyen') ? [2.3, 1.6] : [1.7, 1.2];
-  return tapis(W, D, false, teinte(o.couleur, '#9C9A96'));
-};
-
 const MODELES: Record<string, Fabrique> = {
   canape, fauteuil, pouf, 'table-basse': tableBasse, 'table-appoint': tableAppoint, 'meuble-tv': meubleTv, television,
   bibliotheque, 'etagere-murale': etagereMurale, buffet, console: consoleM, 'tapis-salon': tapisSalon, lampadaire,
@@ -675,7 +663,7 @@ const MODELES: Record<string, Fabrique> = {
   'lave-linge': laveLinge, 'seche-linge': secheLinge, 'meuble-vasque': meubleVasque, 'colonne-sdb': colonne,
   'miroir-sdb': miroirSdb, 'panier-linge': panierLinge, 'tapis-bain': tapisBain, etendoir,
   'table-jardin': tableJardin, 'chaise-jardin': chaiseJardin, 'fauteuil-jardin': fauteuilJardin, 'canape-jardin': canapeJardin,
-  'table-basse-jardin': tableBasseJardin, transat, parasol, jardiniere, 'tapis-exterieur': tapisExterieur,
+  'table-basse-jardin': tableBasseJardin, transat, parasol,
   'meuble-chaussures': meubleChaussures, 'porte-manteau': porteManteau, 'miroir-entree': (o) => miroirMural(o, 'Moyen'), 'vide-poche': videPoche,
 };
 
