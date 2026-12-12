@@ -97,6 +97,7 @@ export function pieceParDefaut(zone: ZoneId, pieces: Piece3D[]): string | null {
 // ---------------------------------------------------------------------------
 
 const M = 0.06; // espace laissé le long des murs
+export const MARGE_MUR = M;
 const MUR = '#EFEAE2';
 const CLOISON = '#E6DFD4';
 const PARQUET = '#DDC29C';

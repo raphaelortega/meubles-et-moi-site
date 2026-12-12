@@ -3,7 +3,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCw, Pencil, X } from 'lucide-react';
 import { trier, formes, cadre, proj, versSol, poser, Forme, Prim } from '@/lib/iso3d';
-import { construireScene, lireCle, poseLibre, poseProche, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
+import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
 import { modele } from '@/lib/modeles3d';
 
 const base = (uid?: string) => (uid ? lireCle(uid).uid : undefined);
@@ -57,7 +57,7 @@ interface Glisse {
   pose: PoseManuelle;
   libre: boolean;
   /** Centres possibles (en coordonnées du logement), pour montrer où le meuble peut aller */
-  cases: [number, number][];
+  cases: [number, number, number, number][];
 }
 
 interface Plan3DProps {
@@ -112,15 +112,20 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
   /** Un meuble d'un article en plusieurs exemplaires reste dans sa pièce ; un meuble seul peut changer de pièce */
   const peutChangerDePiece = (m: MeubleScene) => (articles.find((a) => a.uid === m.uid)?.quantite ?? 1) === 1;
 
-  const casesLibres = (m: MeubleScene, rot: PoseManuelle['rot']): [number, number][] => {
-    const { fw, fd } = emprise(m, rot);
-    const out: [number, number][] = [];
+  /** Cases du sol libres (pavage de 25 cm jusqu'aux murs) dans les pièces où le meuble peut aller */
+  const casesLibres = (m: MeubleScene): [number, number, number, number][] => {
+    const pas = 0.25;
+    const out: [number, number, number, number][] = [];
     const cibles = peutChangerDePiece(m) ? pieces : pieces.filter((p) => p.id === m.piece);
     for (const p of cibles) {
-      const obs = scene.obstacles[p.id] ?? [];
-      for (let cy = 0.25; cy < p.d; cy += 0.25) {
-        for (let cx = 0.25; cx < p.w; cx += 0.25) {
-          if (poseLibre(p, obs, m.cle, { ...m }, { rot, x: cx - fw / 2, y: cy - fd / 2 })) out.push([p.x + cx, p.y + cy]);
+      const obs = (scene.obstacles[p.id] ?? []).filter((o) => o.cle !== m.cle);
+      const x0 = MARGE_MUR, y0 = MARGE_MUR, x1 = p.w - MARGE_MUR, y1 = p.d - MARGE_MUR;
+      for (let y = y0; y < y1 - 0.02; y += pas) {
+        for (let x = x0; x < x1 - 0.02; x += pas) {
+          const cw = Math.min(pas, x1 - x);
+          const cd = Math.min(pas, y1 - y);
+          const prise = obs.some((o) => x < o.x1 - 0.01 && x + cw > o.x0 + 0.01 && y < o.y1 - 0.01 && y + cd > o.y0 + 0.01);
+          if (!prise) out.push([p.x + x, p.y + y, cw, cd]);
         }
       }
     }
@@ -191,7 +196,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     if (p.d - MARGE - (y + fd) < 0.15) y = Math.max(MARGE, p.d - MARGE - fd);
     const pose: PoseManuelle = { rot: m.rot, x, y };
     const libre = poseLibre(p, scene.obstacles[p.id] ?? [], m.cle, { ...m }, pose);
-    setGlisse((g) => ({ m, piece: p, pose, libre, cases: g?.m.cle === m.cle ? g.cases : casesLibres(m, m.rot) }));
+    setGlisse((g) => ({ m, piece: p, pose, libre, cases: g?.m.cle === m.cle ? g.cases : casesLibres(m) }));
   };
 
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -333,9 +338,9 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
         />
         {glisse && (
           <g pointerEvents="none">
-            {/* cases où le meuble peut aller (centre du meuble) */}
-            {glisse.cases.map(([cx, cy], k) => (
-              <polygon key={k} points={losange(cx - 0.1, cy - 0.1, 0.2, 0.2)} fill="#2E8B57" opacity={0.28} />
+            {/* cases de sol libres, jusqu'aux murs */}
+            {glisse.cases.map(([x, y, cw, cd], k) => (
+              <polygon key={k} points={losange(x + 0.02, y + 0.02, cw - 0.04, cd - 0.04)} fill="#2E8B57" opacity={0.26} />
             ))}
             <polygon
               points={losange(glisse.piece.x + glisse.pose.x, glisse.piece.y + glisse.pose.y, emprise(glisse.m, glisse.pose.rot).fw, emprise(glisse.m, glisse.pose.rot).fd)}
