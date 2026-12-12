@@ -1,8 +1,8 @@
 // « Importer mon plan » : lit le plan d'appartement envoyé par le client (image ou PDF) avec l'API Claude
 // et renvoie les pièces sous forme de rectangles (voir lib/planImporte.ts).
-// Accès au modèle : sur Vercel, par Vercel AI Gateway avec le jeton OIDC du projet (facturé sur le compte
-// Vercel, aucune clé à gérer). Claude en priorité ; si le compte n'y a pas accès (crédit gratuit), un modèle
-// Google ou OpenAI accessible. Si ANTHROPIC_API_KEY est renseignée, appel direct à l'API Anthropic à la place.
+// Accès au modèle : sur Vercel, par Vercel AI Gateway avec le jeton OIDC du projet (facturé sur le crédit
+// AI Gateway du compte Vercel, aucune clé à gérer). Claude Opus, puis Claude Sonnet en secours.
+// Si ANTHROPIC_API_KEY est renseignée, appel direct à l'API Anthropic à la place.
 // Hors Vercel et sans clé, la route répond 503 et le bouton n'est pas affiché.
 // Le fichier n'est ni stocké ni joint à la demande de devis.
 import { NextResponse } from 'next/server';
@@ -17,19 +17,28 @@ const TYPES_IMAGE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as co
 type TypeImage = (typeof TYPES_IMAGE)[number];
 const TAILLE_MAX = 3_200_000; // octets décodés (limite de corps des fonctions Vercel : 4,5 Mo en base64)
 
-// Limite simple par adresse IP (par instance) pour éviter qu'on abuse de la route
+// Garde-fous de coût (en plus du crédit prépayé AI Gateway, sans recharge automatique) :
+// - 3 lectures par visiteur, comptées dans un cookie ;
+// - 3 lectures par adresse IP sur 24 h (par instance de fonction).
+const PLANS_MAX = 3; // même valeur que PLANS_MAX dans lib/planImporte.ts
+const COOKIE = 'mm_plans';
+const FENETRE_MS = 24 * 60 * 60 * 1000;
 const appels = new Map<string, number[]>();
-const FENETRE_MS = 10 * 60 * 1000;
-const APPELS_MAX = 6;
 
-function tropDAppels(ip: string): boolean {
+function appelsRecents(ip: string): number[] {
   const maintenant = Date.now();
   const recents = (appels.get(ip) ?? []).filter((t) => maintenant - t < FENETRE_MS);
-  recents.push(maintenant);
   appels.set(ip, recents);
   if (appels.size > 5000) appels.clear();
-  return recents.length > APPELS_MAX;
+  return recents;
 }
+
+function lireCompteur(request: Request): number {
+  const m = (request.headers.get('cookie') ?? '').match(/(?:^|;\s*)mm_plans=(\d+)/);
+  return m ? Math.min(99, Number(m[1])) : 0;
+}
+
+const cookieCompteur = (n: number) => `${COOKIE}=${n}; Path=/api/plan; Max-Age=${60 * 60 * 24 * 365}; HttpOnly; SameSite=Lax; Secure`;
 
 const CONSIGNES = `Tu lis des plans d'appartements pour Meubles&moi, qui meuble des logements loués meublés.
 On te donne un plan (photo, scan, capture ou PDF). Il faut le reproduire fidèlement, sans oublier aucune pièce ni aucun coin fonctionnel.
@@ -50,82 +59,17 @@ Types :
 - Si l'image n'est pas un plan de logement lisible, mets lisible à false, pieces vide, et explique pourquoi dans message.
 - message : une phrase courte pour le client, par exemple ce que tu as dû estimer. Pas de chiffres inventés présentés comme sûrs.`;
 
-// Désactivé tant que NEXT_PUBLIC_IMPORT_PLAN ne vaut pas « oui » (lecture pas assez fiable, voir ComposerProjet)
-const lectureActive = () => process.env.NEXT_PUBLIC_IMPORT_PLAN === 'oui' && Boolean(process.env.ANTHROPIC_API_KEY || process.env.VERCEL);
+// Coupure d'urgence : NEXT_PUBLIC_IMPORT_PLAN=non sur Vercel masque le bouton et ferme la route
+const lectureActive = () => process.env.NEXT_PUBLIC_IMPORT_PLAN !== 'non' && Boolean(process.env.ANTHROPIC_API_KEY || process.env.VERCEL);
 
 const GATEWAY = 'https://ai-gateway.vercel.sh';
 
 /**
- * Modèles préférés pour lire un plan, dans l'ordre. Claude d'abord (crédit payant nécessaire),
- * puis les modèles du crédit gratuit Vercel qui lisent bien les images et les PDF.
+ * Claude Opus lit le plan ; Claude Sonnet prend le relais s'il refuse ou ne répond pas à temps.
+ * Seul Anthropic est cité dans la politique de confidentialité : ne pas ajouter d'autre fournisseur sans la mettre à jour.
  */
-const PREFERES = [
-  'anthropic/claude-opus-5.5',
-  'anthropic/claude-sonnet-5.5',
-  'anthropic/claude-haiku-5.5',
-  'google/gemini-2.5-flash',
-  'openai/gpt-5.2',
-  'openai/gpt-5',
-];
-// Seuls ces fournisseurs sont cités dans la politique de confidentialité : ne pas en ajouter sans la mettre à jour
-const FOURNISSEURS = ['anthropic', 'google', 'openai'];
-
-type ModeleCatalogue = {
-  id: string;
-  type?: string;
-  tags?: string[];
-  modalities?: { input?: string[] };
-  model_eligibility?: { status?: string };
-};
-
-let cacheEligibles: { quand: number; ids: ModeleCatalogue[] } | null = null;
-
-/**
- * Modèles que le compte Vercel a le droit d'utiliser (le crédit gratuit n'ouvre pas tous les modèles).
- * Renvoie null si la liste n'a pas pu être lue.
- */
-async function modelesEligibles(jeton: string): Promise<ModeleCatalogue[] | null> {
-  if (cacheEligibles && Date.now() - cacheEligibles.quand < 10 * 60 * 1000) return cacheEligibles.ids;
-  try {
-    const r = await fetch(`${GATEWAY}/v1/models?include_availability`, {
-      headers: { Authorization: `Bearer ${jeton}` },
-      cache: 'no-store',
-    });
-    if (!r.ok) {
-      console.warn('Lecture du plan : catalogue illisible', r.status);
-      return null;
-    }
-    const corps = (await r.json()) as { data?: ModeleCatalogue[] };
-    const ids = (corps.data ?? []).filter((m) => m.type === 'language' && m.model_eligibility?.status === 'eligible');
-    cacheEligibles = { quand: Date.now(), ids };
-    return ids;
-  } catch (e) {
-    console.warn('Lecture du plan : catalogue illisible', e);
-    return null;
-  }
-}
-
-/** Ordre d'essai des modèles : les préférés s'ils sont accessibles, puis les autres modèles capables de lire le fichier */
-function ordreModeles(eligibles: ModeleCatalogue[] | null, estPdf: boolean): string[] {
-  if (!eligibles) return PREFERES;
-  const litLeFichier = (m: ModeleCatalogue) => {
-    const entrees = m.modalities?.input ?? [];
-    const tags = m.tags ?? [];
-    const image = entrees.includes('image') || tags.includes('vision');
-    return estPdf ? image && (entrees.includes('pdf') || tags.includes('file-input')) : image;
-  };
-  const ok = eligibles.filter((m) => litLeFichier(m) && FOURNISSEURS.includes(m.id.split('/')[0]) && !/batch|fast|image|gemma|codex|thinking|o1|o3|pro/i.test(m.id));
-  const rang = (id: string) => {
-    const p = PREFERES.indexOf(id);
-    if (p >= 0) return p;
-    const f = FOURNISSEURS.indexOf(id.split('/')[0]);
-    // Petites versions (lite, mini, nano) en dernier recours pour chaque fournisseur
-    return 10 + f + (/-(lite|mini|nano)\b/i.test(id) ? 0.5 : 0);
-  };
-  const ids = ok.map((m) => m.id).sort((a, b) => rang(a) - rang(b) || b.localeCompare(a));
-  console.info('Lecture du plan : modèles accessibles', ids.slice(0, 12).join(', ') || 'aucun');
-  return ids.length ? ids.slice(0, 3) : PREFERES;
-}
+const MODELES_GATEWAY = ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5'];
+const MODELES_DIRECTS = ['claude-opus-5-5', 'claude-sonnet-5-5'];
 
 /** Extrait l'objet JSON d'une réponse texte (au cas où le modèle ajoute du texte autour) */
 function lireJson(texte: string): PlanLu {
@@ -135,8 +79,9 @@ function lireJson(texte: string): PlanLu {
 }
 
 /** Le site n'affiche « Importer mon plan » que si la lecture est activée (clé présente) */
-export async function GET() {
-  return NextResponse.json({ actif: lectureActive() }, { headers: { 'Cache-Control': 'no-store' } });
+export async function GET(request: Request) {
+  const restants = Math.max(0, PLANS_MAX - lireCompteur(request));
+  return NextResponse.json({ actif: lectureActive(), restants }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
@@ -145,8 +90,13 @@ export async function POST(request: Request) {
   }
 
   const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'inconnue';
-  if (tropDAppels(ip)) {
-    return NextResponse.json({ erreur: 'Trop de plans envoyés en peu de temps. Réessayez dans quelques minutes.' }, { status: 429 });
+  const deja = lireCompteur(request);
+  const recents = appelsRecents(ip);
+  if (deja >= PLANS_MAX || recents.length >= PLANS_MAX) {
+    return NextResponse.json(
+      { erreur: `Vous avez déjà importé ${PLANS_MAX} plans. Pour un autre logement, choisissez le type de logement ou appelez-nous.`, restants: 0 },
+      { status: 429 },
+    );
   }
 
   let type: string;
@@ -173,29 +123,39 @@ export async function POST(request: Request) {
   const contenu: Anthropic.ContentBlockParam[] = [fichier, { type: 'text', text: 'Voici le plan du logement. Décris ses pièces.' }];
   const format = { type: 'json_schema' as const, schema: SCHEMA_PLAN as unknown as Record<string, unknown> };
 
+  // la tentative est comptée dès maintenant : une lecture coûte, même si elle échoue
+  recents.push(Date.now());
+  const restants = Math.max(0, PLANS_MAX - deja - 1);
+  const repondre = (corps: Record<string, unknown>, status = 200) => {
+    const r = NextResponse.json({ ...corps, restants }, { status });
+    r.headers.set('Set-Cookie', cookieCompteur(deja + 1));
+    return r;
+  };
+
   try {
     let client: Anthropic;
     let modeles: string[];
     if (process.env.ANTHROPIC_API_KEY) {
       client = new Anthropic();
-      modeles = ['claude-opus-5-5'];
+      modeles = MODELES_DIRECTS;
     } else {
-      const jeton = await getVercelOidcToken();
-      client = new Anthropic({ apiKey: jeton, baseURL: GATEWAY });
-      modeles = ordreModeles(await modelesEligibles(jeton), estPdf);
+      client = new Anthropic({ apiKey: await getVercelOidcToken(), baseURL: GATEWAY });
+      modeles = MODELES_GATEWAY;
     }
 
     // Chaque essai a sa propre limite de temps, pour qu'un modèle lent ne bloque pas les suivants
     const finMax = Date.now() + (maxDuration - 15) * 1000;
-    const delai = () => Math.max(5_000, Math.min(150_000, finMax - Date.now()));
-    const consigneJson = `${CONSIGNES}\n\nRéponds uniquement avec un objet JSON conforme à ce schéma, sans texte autour :\n${JSON.stringify(SCHEMA_PLAN)}`;
+    const delai = () => Math.max(5_000, Math.min(210_000, finMax - Date.now()));
 
     /** Une demande à un modèle : renvoie le plan lu, ou null si la réponse est inutilisable */
-    const demander = async (modele: string, params: Partial<Anthropic.MessageCreateParamsNonStreaming>): Promise<PlanLu | null> => {
-      const reponse = await client.messages.create(
-        { model: modele, max_tokens: 16000, system: CONSIGNES, messages: [{ role: 'user', content: contenu }], ...params },
-        { timeout: delai(), maxRetries: 0 },
-      );
+    const demander = async (modele: string): Promise<PlanLu | null> => {
+      // effort élevé : la lecture d'un plan demande de bien raisonner sur l'espace ; streaming pour la longue réflexion
+      const reponse = await client.messages
+        .stream(
+          { model: modele, max_tokens: 32000, system: CONSIGNES, messages: [{ role: 'user', content: contenu }], output_config: { effort: 'high', format } },
+          { timeout: delai(), maxRetries: 0 },
+        )
+        .finalMessage();
       const texte = reponse.content.find((b): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
       console.info('Lecture du plan :', reponse.model, reponse.stop_reason, reponse.usage.input_tokens, reponse.usage.output_tokens,
         reponse.content.map((b) => b.type).join('+'), texte.length);
@@ -211,41 +171,26 @@ export async function POST(request: Request) {
     let plan: PlanLu | null = null;
     for (let i = 0; i < modeles.length && !plan && Date.now() < finMax - 10_000; i++) {
       const modele = modeles[i];
-      const claude = modele.startsWith('anthropic/') || modele.startsWith('claude-');
       const dernier = i === modeles.length - 1;
       try {
-        if (claude) {
-          plan = await demander(modele, { output_config: { effort: 'medium', format } });
-        } else {
-          // Autres fournisseurs : réflexion limitée (sans limite la réponse peut être tronquée, sans réflexion
-          // la lecture est trop superficielle), format structuré si possible
-          try {
-            plan = await demander(modele, { output_config: { format }, thinking: { type: 'enabled', budget_tokens: 6000 } });
-          } catch (e) {
-            if (!(e instanceof Anthropic.BadRequestError)) throw e;
-            console.warn('Lecture du plan : paramètres refusés', modele, e.message);
-            plan = await demander(modele, { system: consigneJson });
-          }
-        }
+        plan = await demander(modele);
       } catch (e) {
         if (dernier || !(e instanceof Anthropic.APIError) || e instanceof Anthropic.RateLimitError) throw e;
         // APIConnectionTimeoutError hérite d'APIError : on passe aussi au modèle suivant
         console.warn('Lecture du plan : modèle refusé ou trop lent', modele, e.status, e.message);
       }
     }
-    if (!plan) {
-      return NextResponse.json({ erreur: "Nous n'avons pas pu lire ce plan." }, { status: 422 });
-    }
-    return NextResponse.json({ plan });
+    if (!plan) return repondre({ erreur: "Nous n'avons pas pu lire ce plan." }, 422);
+    return repondre({ plan });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) {
-      return NextResponse.json({ erreur: 'Service très demandé. Réessayez dans une minute.' }, { status: 429 });
+      return repondre({ erreur: 'Service très demandé. Réessayez dans une minute.' }, 429);
     }
     if (e instanceof Anthropic.APIError) {
       console.error('Lecture du plan : erreur API', e.status, e.message);
     } else {
       console.error('Lecture du plan : erreur', e);
     }
-    return NextResponse.json({ erreur: "Nous n'avons pas pu lire ce plan pour le moment." }, { status: 502 });
+    return repondre({ erreur: "Nous n'avons pas pu lire ce plan pour le moment." }, 502);
   }
 }

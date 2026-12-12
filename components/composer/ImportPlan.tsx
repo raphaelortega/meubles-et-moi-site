@@ -5,7 +5,7 @@
 import React, { useRef, useState } from 'react';
 import { X, Upload, Loader2, FileText, AlertCircle } from 'lucide-react';
 import type { Piece3D } from '@/lib/plan3d';
-import { convertirPlan, PlanLu } from '@/lib/planImporte';
+import { convertirPlan, PlanLu, PLANS_MAX } from '@/lib/planImporte';
 
 const COTE_MAX = 2000; // px : assez pour lire les cotes, assez léger pour l'envoi
 const PDF_MAX = 3_000_000;
@@ -46,11 +46,14 @@ async function preparerImage(fichier: File): Promise<{ type: string; donnees: st
 }
 
 interface ImportPlanProps {
+  /** Lectures encore possibles pour ce visiteur (3 au départ) */
+  restants: number;
+  onRestants: (n: number) => void;
   onFermer: () => void;
   onPlan: (pieces: Piece3D[], message: string) => void;
 }
 
-export const ImportPlan: React.FC<ImportPlanProps> = ({ onFermer, onPlan }) => {
+export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, onFermer, onPlan }) => {
   const entree = useRef<HTMLInputElement>(null);
   const [fichier, setFichier] = useState<{ nom: string; type: string; donnees: string; apercu: string | null } | null>(null);
   const [etat, setEtat] = useState<'choix' | 'lecture' | 'erreur'>('choix');
@@ -88,6 +91,7 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ onFermer, onPlan }) => {
         body: JSON.stringify({ type: fichier.type, donnees: fichier.donnees }),
       });
       const json = await rep.json().catch(() => ({}));
+      if (typeof json?.restants === 'number') onRestants(json.restants);
       if (!rep.ok) throw new Error(json?.erreur || 'Nous n’avons pas pu lire ce plan.');
       const plan = json.plan as PlanLu;
       const pieces = plan?.lisible ? convertirPlan(plan) : [];
@@ -168,7 +172,7 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ onFermer, onPlan }) => {
         <button
           type="button"
           onClick={lire}
-          disabled={!fichier || etat === 'lecture'}
+          disabled={!fichier || etat === 'lecture' || restants <= 0}
           className="mt-4 w-full h-12 rounded-full bg-[#C55D45] text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
         >
           {etat === 'lecture' ? (
@@ -179,6 +183,11 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ onFermer, onPlan }) => {
             'Reproduire mon plan'
           )}
         </button>
+        <p className="mt-2 text-center text-[11px] text-[#063B39]/55">
+          {restants > 0
+            ? `${restants} lecture${restants > 1 ? 's' : ''} de plan restante${restants > 1 ? 's' : ''} (${PLANS_MAX} par visiteur)`
+            : 'Vous avez utilisé vos lectures de plan. Choisissez votre type de logement ou appelez-nous.'}
+        </p>
       </div>
     </div>
   );

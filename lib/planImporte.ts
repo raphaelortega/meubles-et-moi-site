@@ -78,6 +78,51 @@ const arrondir = (v: number) => Math.round(v * 20) / 20; // au 5 cm
 const borner = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const nombre = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
 
+type Rectangle = { x: number; y: number; w: number; d: number };
+
+/**
+ * Supprime les chevauchements entre pièces, de la plus grande à la plus petite.
+ * Une petite pièce qui déborde sur une plus grande est rognée du côté où le recouvrement est le plus faible.
+ * Une petite pièce entièrement dans une grande (coin cuisine dans un séjour) découpe la grande si elle
+ * occupe tout un côté ; sinon elle est retirée.
+ */
+function separer<T extends Rectangle>(pieces: T[]): T[] {
+  const tri = [...pieces].sort((a, b) => b.w * b.d - a.w * a.d);
+  const gardees: T[] = [];
+  const MIN = 0.8;
+  for (const brute of tri) {
+    let p: T | null = { ...brute };
+    for (const g of gardees) {
+      if (!p) break;
+      const ox = Math.min(p.x + p.w, g.x + g.w) - Math.max(p.x, g.x);
+      const oy = Math.min(p.y + p.d, g.y + g.d) - Math.max(p.y, g.y);
+      if (ox <= 0.1 || oy <= 0.1) continue;
+      const dedans = p.x >= g.x - 0.1 && p.y >= g.y - 0.1 && p.x + p.w <= g.x + g.w + 0.1 && p.y + p.d <= g.y + g.d + 0.1;
+      if (dedans) {
+        // la petite pièce occupe toute une bande de la grande : on retire cette bande de la grande
+        const pleineLargeur = p.w >= g.w * 0.7;
+        const pleineHauteur = p.d >= g.d * 0.7;
+        if (pleineHauteur && Math.abs(p.x - g.x) < 0.3 && g.w - p.w >= MIN) { p = { ...p, y: g.y, d: g.d }; g.x = arrondir(p.x + p.w); g.w = arrondir(g.w - p.w); continue; }
+        if (pleineHauteur && Math.abs(p.x + p.w - g.x - g.w) < 0.3 && g.w - p.w >= MIN) { p = { ...p, y: g.y, d: g.d }; g.w = arrondir(p.x - g.x); continue; }
+        if (pleineLargeur && Math.abs(p.y - g.y) < 0.3 && g.d - p.d >= MIN) { p = { ...p, x: g.x, w: g.w }; g.y = arrondir(p.y + p.d); g.d = arrondir(g.d - p.d); continue; }
+        if (pleineLargeur && Math.abs(p.y + p.d - g.y - g.d) < 0.3 && g.d - p.d >= MIN) { p = { ...p, x: g.x, w: g.w }; g.d = arrondir(p.y - g.y); continue; }
+        p = null;
+        break;
+      }
+      if (ox <= oy) {
+        // rogner en largeur, du côté opposé au centre de la grande pièce
+        if (p.x + p.w / 2 < g.x + g.w / 2) p = { ...p, w: arrondir(g.x - p.x) };
+        else p = { ...p, x: arrondir(g.x + g.w), w: arrondir(p.x + p.w - g.x - g.w) };
+      } else if (p.y + p.d / 2 < g.y + g.d / 2) p = { ...p, d: arrondir(g.y - p.y) };
+      else p = { ...p, y: arrondir(g.y + g.d), d: arrondir(p.y + p.d - g.y - g.d) };
+      if (p.w < MIN || p.d < MIN) p = null;
+    }
+    if (p) gardees.push(p);
+  }
+  // les rognages successifs peuvent recréer un léger recouvrement : on ne garde que des pièces encore valides
+  return gardees.filter((p) => p.w >= MIN && p.d >= MIN);
+}
+
 /** Convertit la lecture du modèle en pièces du plan 3D. Renvoie [] si rien d'exploitable. */
 export function convertirPlan(lu: PlanLu): Piece3D[] {
   const brutes = (Array.isArray(lu.pieces) ? lu.pieces : [])
@@ -96,6 +141,12 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     if (y < 0.2) y = 0;
     return { ...p, x, y, w: arrondir(borner(p.largeur, 0.8, 15)), d: arrondir(borner(p.profondeur, 0.8, 15)) };
   });
+
+  // pièces qui se chevauchent : on les sépare (la plus grande garde sa place)
+  const separees = separer(recalees);
+  recalees.length = 0;
+  recalees.push(...separees);
+  if (recalees.length === 0) return [];
 
   // pièce principale : un séjour, sinon la plus grande pièce sèche
   const surface = (p: { w: number; d: number }) => p.w * p.d;
@@ -171,3 +222,6 @@ export function relirePlan(brut: unknown): Piece3D[] | null {
   );
   return ok ? (brut as Piece3D[]) : null;
 }
+
+/** Nombre de plans qu'un visiteur peut faire lire (même valeur dans app/api/plan/route.ts) */
+export const PLANS_MAX = 3;

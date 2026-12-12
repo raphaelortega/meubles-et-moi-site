@@ -12,10 +12,11 @@ import { aUnDessin } from '@/lib/modeles3d';
 import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPlan, ajouterMinimumLegal } from '@/lib/projet';
 import { Plan3D, Vignette } from './Plan3D';
 import { ImportPlan } from './ImportPlan';
+import { PLANS_MAX } from '@/lib/planImporte';
 
-// « Importer mon plan » est désactivé tant que la lecture n'est pas assez fiable (voir app/api/plan/route.ts).
-// Pour le réactiver : NEXT_PUBLIC_IMPORT_PLAN=oui sur Vercel (la politique de confidentialité suit la même variable).
-const IMPORT_PLAN = process.env.NEXT_PUBLIC_IMPORT_PLAN === 'oui';
+// « Importer mon plan » (lecture par Claude, voir app/api/plan/route.ts). Coupure d'urgence :
+// NEXT_PUBLIC_IMPORT_PLAN=non sur Vercel (la politique de confidentialité suit la même variable).
+const IMPORT_PLAN = process.env.NEXT_PUBLIC_IMPORT_PLAN !== 'non';
 
 const ICONES: Record<string, React.ElementType> = {
   vaisselle: Utensils, couverts: Utensils, ustensiles: Utensils, 'verres-tasses': GlassWater,
@@ -57,12 +58,17 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   const [notePlan, setNotePlan] = useState<string | null>(null);
   // « Importer mon plan » n'est proposé que si la lecture automatique est activée côté serveur
   const [importActif, setImportActif] = useState(false);
+  const [plansRestants, setPlansRestants] = useState(PLANS_MAX);
   useEffect(() => {
     if (!IMPORT_PLAN) return;
     let annule = false;
     fetch('/api/plan')
       .then((r) => (r.ok ? r.json() : { actif: false }))
-      .then((j) => !annule && setImportActif(Boolean(j?.actif)))
+      .then((j) => {
+        if (annule) return;
+        setImportActif(Boolean(j?.actif));
+        if (typeof j?.restants === 'number') setPlansRestants(j.restants);
+      })
       .catch(() => undefined);
     return () => {
       annule = true;
@@ -186,6 +192,8 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
     <div className="relative flex flex-col lg:flex-row h-full min-h-0 min-w-0 overflow-hidden bg-white">
       {importOuvert && onPlanImporte && (
         <ImportPlan
+          restants={plansRestants}
+          onRestants={setPlansRestants}
           onFermer={() => setImportOuvert(false)}
           onPlan={(p, texte) => {
             onPlanImporte(p);
