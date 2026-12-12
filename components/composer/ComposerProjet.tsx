@@ -79,6 +79,12 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   }, []);
   const [onglet, setOnglet] = useState<'catalogue' | 'liste'>('catalogue');
   const [zone, setZone] = useState<ZoneId>('salon');
+  // « Balcon & terrasse » n'est proposé que si le plan a un balcon, une terrasse ou une loggia
+  const aUnExterieur = pieces.some((p) => p.type === 'exterieur');
+  const zonesVisibles = useMemo(() => ZONES.filter((z) => z.id !== 'exterieur' || aUnExterieur), [aUnExterieur]);
+  useEffect(() => {
+    if (zone === 'exterieur' && !aUnExterieur) setZone('salon');
+  }, [zone, aUnExterieur]);
   const [brouillon, setBrouillon] = useState<Brouillon | null>(null);
   const [recents, setRecents] = useState<string[]>([]);
   const [surbrillance, setSurbrillance] = useState<string | null>(null);
@@ -328,7 +334,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                 </span>
               </button>
               <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {ZONES.map((z) => (
+                {zonesVisibles.map((z) => (
                   <button
                     key={z.id}
                     type="button"
