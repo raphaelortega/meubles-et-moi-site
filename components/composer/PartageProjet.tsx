@@ -142,8 +142,8 @@ export const PartageProjet: React.FC<PartageProps & { articles: ArticleProjet[];
               </button>
             </div>
             <p className="text-xs text-[#063B39]/70 mt-1 leading-relaxed">
-              Le lien contient tout le projet : le plan, les meubles et leur place. La personne qui l’ouvre voit la même 3D et peut la modifier, puis vous renvoyer
-              son propre lien. Chaque lien est une version figée : les liens précédents restent valables.
+              Le lien ouvre la fiche du projet : la liste des meubles pièce par pièce, avec vos choix, vos précisions et vos photos d’inspiration. Un bouton
+              ouvre la même 3D, que la personne peut modifier puis vous renvoyer avec son propre lien. Chaque lien est une version figée : les liens précédents restent valables.
             </p>
 
             {!lien ? (
@@ -196,7 +196,7 @@ export const PartageProjet: React.FC<PartageProps & { articles: ArticleProjet[];
                     </button>
                   )}
                 </div>
-                <p className="text-[11px] text-[#063B39]/60 leading-relaxed">Envoyez-le par e-mail ou par message. Le lien est long : c’est normal, il contient tout le projet.</p>
+                <p className="text-[11px] text-[#063B39]/60 leading-relaxed">Envoyez-le par e-mail ou par message.</p>
               </div>
             )}
             {erreur && <p className="mt-3 text-xs font-bold text-[#C55D45]">{erreur}</p>}

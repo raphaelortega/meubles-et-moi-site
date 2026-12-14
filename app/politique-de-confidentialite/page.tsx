@@ -107,10 +107,16 @@ export default function PolitiqueConfidentialitePage() {
           après son envoi, et vous pouvez nous demander de la supprimer plus tôt, à tout moment (section 7, « Vos droits »).
         </p>
         <p>
-          <strong>Fiche projet :</strong> quand vous envoyez votre demande, la liste de vos meubles (avec vos choix, vos
-          précisions et vos photos d’inspiration) est enregistrée au même endroit sous forme de fiche, à une adresse
-          impossible à deviner, pour que nous puissions la consulter facilement. Elle ne contient ni votre nom, ni votre
-          téléphone, ni votre e-mail. Elle est supprimée automatiquement un an après son envoi, ou plus tôt sur simple demande.
+          <strong>Fiche projet :</strong> quand vous envoyez votre demande ou que vous partagez votre projet, la liste de vos
+          meubles (avec vos choix, vos précisions et vos photos d’inspiration) est enregistrée au même endroit sous forme
+          de fiche, à une adresse impossible à deviner : toute personne qui possède ce lien peut la consulter. Elle
+          contient le prénom indiqué pour la version du projet, mais ni votre nom, ni votre téléphone, ni votre e-mail.
+          Elle est supprimée automatiquement un an après sa création, ou plus tôt sur simple demande.
+        </p>
+        <p>
+          <strong>Brouillon :</strong> votre projet en cours (meubles, plan, surface, ambiance) est enregistré dans votre
+          navigateur, sur votre appareil uniquement, pour que vous le retrouviez en revenant sur le site. Vos coordonnées n’y
+          sont pas gardées. Le bouton « Recommencer » l’efface.
         </p>
       </SectionLegale>
 

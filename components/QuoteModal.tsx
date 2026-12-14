@@ -14,6 +14,8 @@ import {
   Phone,
   PhoneCall,
   Monitor,
+  Save,
+  RotateCcw,
 } from 'lucide-react';
 import { submitLead } from '@/lib/supabase';
 import { getAttributionSummary } from '@/lib/attribution';
@@ -22,12 +24,14 @@ import { ComposerProjet } from '@/components/composer/ComposerProjet';
 import { ArticleProjet, Piece3D, planLogement } from '@/lib/plan3d';
 import { decrirePlan, relirePlan } from '@/lib/planImporte';
 import { formaterListe, nettoyerListe, nombreArticles } from '@/lib/projet';
-import { codeDuProjet, lienDuCode, lienDuProjet, ProjetPartage, VersionProjet } from '@/lib/partage';
+import { codeDuProjet, lienDuCode, lienFicheOuProjet, ProjetPartage, VersionProjet } from '@/lib/partage';
 
 // Liste de meubles en cours, gardée dans le navigateur du visiteur pour ne pas la perdre en fermant la fenêtre
 const CLE_PROJET = 'mm_projet_meubles';
 const CLE_PLAN = 'mm_plan_importe';
 const CLE_VERSIONS = 'mm_versions_projet';
+/** Brouillon du reste de la demande : surface, ambiance, équipements, étape (jamais les coordonnées) */
+const CLE_BROUILLON = 'mm_brouillon_devis';
 const ETAPES = ['Logement', 'Meubles', 'Coordonnées'] as const;
 
 // Correspondance surface → type de logement (aucun prix : aucun tarif n'est validé par les fondateurs)
@@ -164,7 +168,10 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [planImporte, setPlanImporte] = useState<Piece3D[] | null>(null);
   /** Versions partagées du projet en cours (liens créés avec « Partager ») */
   const [versions, setVersions] = useState<VersionProjet[]>([]);
-  const projetCharge = useRef(false);
+  /** Le brouillon a été relu : l'enregistrement peut commencer (sinon il écraserait le brouillon par un projet vide) */
+  const [projetCharge, setProjetCharge] = useState(false);
+  /** Surface relue dans le brouillon : la surface par défaut ne doit pas la remplacer */
+  const surfaceBrouillon = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -176,23 +183,61 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       if (plan) setPlanImporte(relirePlan(JSON.parse(plan)));
       const vs = window.localStorage.getItem(CLE_VERSIONS);
       if (vs) setVersions(JSON.parse(vs));
+      const b = JSON.parse(window.localStorage.getItem(CLE_BROUILLON) ?? 'null') as Record<string, unknown> | null;
+      if (b && typeof b === 'object') {
+        if (typeof b.surface === 'number' && b.surface >= 10 && b.surface <= 300) {
+          surfaceBrouillon.current = b.surface;
+          setSurface(b.surface);
+        }
+        if (typeof b.ambiance === 'string') setAmbianceDescription(b.ambiance.slice(0, 2000));
+        if (typeof b.hasEquipments === 'boolean' || typeof b.equipmentsDetails === 'string') {
+          setFormData((f) => ({
+            ...f,
+            hasEquipments: b.hasEquipments === true,
+            equipmentsDetails: typeof b.equipmentsDetails === 'string' ? b.equipmentsDetails.slice(0, 2000) : '',
+          }));
+        }
+        if (b.etape === 2 || b.etape === 3) setEtape(b.etape);
+      }
     } catch {
       // stockage indisponible : la liste vaut pour la visite en cours
     }
-    projetCharge.current = true;
+    setProjetCharge(true);
   }, []);
 
   useEffect(() => {
-    if (!projetCharge.current) return;
+    if (!projetCharge) return;
     try {
       window.localStorage.setItem(CLE_PROJET, JSON.stringify(articles));
       if (planImporte) window.localStorage.setItem(CLE_PLAN, JSON.stringify(planImporte));
       else window.localStorage.removeItem(CLE_PLAN);
       window.localStorage.setItem(CLE_VERSIONS, JSON.stringify(versions));
+      window.localStorage.setItem(
+        CLE_BROUILLON,
+        JSON.stringify({
+          surface,
+          ambiance: ambianceDescription,
+          hasEquipments: formData.hasEquipments,
+          equipmentsDetails: formData.equipmentsDetails,
+          etape,
+          date: new Date().toISOString(),
+        })
+      );
     } catch {
       // ignore
     }
-  }, [articles, planImporte, versions]);
+  }, [projetCharge, articles, planImporte, versions, surface, ambianceDescription, formData.hasEquipments, formData.equipmentsDetails, etape]);
+
+  /** Efface le brouillon (meubles, plan, versions, ambiance, équipements) et repart de l'étape 1 */
+  const recommencer = () => {
+    if (!window.confirm('Effacer votre projet en cours (meubles, plan et ambiance) et recommencer à zéro ?')) return;
+    setArticles([]);
+    setPlanImporte(null);
+    setVersions([]);
+    setAmbianceDescription('');
+    setFormData((f) => ({ ...f, hasEquipments: false, equipmentsDetails: '' }));
+    setEtape(1);
+  };
 
   // projet ouvert depuis un lien de partage : il remplace le projet en cours, à sa dernière version
   useEffect(() => {
@@ -208,7 +253,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const creerLien = async (auteur: string, note: string) => {
     const n = (versions[versions.length - 1]?.n ?? 0) + 1;
     const suite = [...versions, { n, auteur, date: new Date().toISOString(), note: note || undefined, articles }];
-    const lien = await lienDuProjet({ surface, plan: planImporte, versions: suite });
+    const code = await codeDuProjet({ surface, type: getTrancheLogement(surface).typeLabel, plan: planImporte, versions: suite });
+    const { lien } = await lienFicheOuProjet(code);
     setVersions(suite);
     return lien;
   };
@@ -256,7 +302,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         prenom: simulatorData.prenom ? simulatorData.prenom : prev.prenom,
       }));
     } else {
-      if (defaultSurface) setSurface(defaultSurface);
+      if (defaultSurface && surfaceBrouillon.current === null) setSurface(defaultSurface);
       if (defaultType) setPropertyType(defaultType);
     }
   }, [simulatorData, defaultSurface, defaultType]);
@@ -317,17 +363,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
           versions: [...versions, { n, auteur: formData.prenom.trim(), date: new Date().toISOString(), note: 'Version envoyée avec la demande de devis', articles }],
         });
         lienProjet = lienDuCode(window.location.origin, code);
-        try {
-          const r = await fetch('/api/fiche', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code }),
-          });
-          const d = (await r.json().catch(() => ({}))) as { id?: string };
-          if (r.ok && d.id) lienFiche = `${window.location.origin}/fiche/${d.id}`;
-        } catch {
-          // la demande part avec le lien long
-        }
+        const resultat = await lienFicheOuProjet(code);
+        if (resultat.fiche) lienFiche = resultat.lien;
       } catch {
         // le devis part sans le lien
       }
@@ -485,6 +522,8 @@ Meubles&moi • Mobilier durable & sélection soignée`;
         setSuccess(true);
         setArticles([]);
         setPlanImporte(null);
+        setAmbianceDescription('');
+        setFormData((f) => ({ ...f, hasEquipments: false, equipmentsDetails: '' }));
         setEtape(1);
         if (typeof window !== 'undefined' && window.fbq) {
           leadTrackedRef.current = true;
@@ -618,6 +657,10 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                     <p className="text-[11px] sm:text-xs text-[#063B39]/65 mt-0.5">
                       {currentTier.typeLabel} • {surface} m². Plus votre liste est précise, plus notre sélection vous ressemblera.
                     </p>
+                    <p className="text-[10px] sm:text-[11px] text-emerald-700 mt-0.5 flex items-center gap-1">
+                      <Save className="w-3 h-3" aria-hidden="true" />
+                      Brouillon enregistré automatiquement sur cet appareil
+                    </p>
                   </div>
                   {indicateur}
                 </div>
@@ -707,6 +750,34 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                   </div>
                 )}
 
+
+                {etape === 1 && totalArticles > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center gap-3 text-[#063B39]">
+                    <div className="flex items-start gap-2.5 flex-1 text-xs">
+                      <Save className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                      <p>
+                        <span className="font-bold">Votre projet en cours est enregistré</span> : {totalArticles} article{totalArticles > 1 ? 's' : ''}
+                        {planImporte ? ', avec votre plan' : ''}. Vous pouvez le reprendre où vous l’aviez laissé.
+                      </p>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setEtape(2)}
+                        className="px-3.5 py-2 rounded-full bg-[#063B39] text-white text-xs font-bold hover:bg-[#063B39]/90 flex items-center gap-1.5"
+                      >
+                        Reprendre mes meubles <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={recommencer}
+                        className="px-3 py-2 rounded-full border border-[#063B39]/20 bg-white text-xs font-bold hover:bg-[#FAF8F5] flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> Recommencer
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {etape === 1 ? (
                   <div className="space-y-5">

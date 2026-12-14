@@ -15,6 +15,7 @@ export const metadata: Metadata = {
 };
 
 const ID_VALIDE = /^[A-Za-z0-9]{8,64}$/;
+const NOTE_DEVIS = 'Version envoyée avec la demande de devis';
 
 async function lireCode(id: string): Promise<string | null> {
   if (!ID_VALIDE.test(id) || !process.env.BLOB_READ_WRITE_TOKEN) return null;
@@ -66,6 +67,8 @@ export default async function FicheProjet({ params }: { params: { id: string } }
   const groupes = grouper(articles, pieces);
   const photos = articles.reduce((n, a) => n + (a.photos?.length ?? 0), 0);
   const lien3d = `/#projet=${code}`;
+  // version créée avec « Partager » (et non jointe à une demande de devis)
+  const partagee = version.note !== NOTE_DEVIS;
 
   return (
     <main className="min-h-screen bg-[#FAF8F5] text-[#063B39] px-4 py-8 sm:py-12">
@@ -84,6 +87,7 @@ export default async function FicheProjet({ params }: { params: { id: string } }
             <p className="text-sm text-[#063B39]/70 mt-1">
               {nombreArticles(articles)} article{nombreArticles(articles) > 1 ? 's' : ''}
               {photos ? ` • ${photos} photo${photos > 1 ? 's' : ''} d’inspiration` : ''}
+              {partagee ? ` • version ${version.n}${version.auteur ? `, partagée par ${version.auteur}` : ''}` : ''}
               {version.date ? ` • ${dateFr(version.date)}` : ''}
               {projet.plan ? ' • plan envoyé par le client' : ''}
             </p>
@@ -96,7 +100,7 @@ export default async function FicheProjet({ params }: { params: { id: string } }
           </a>
         </header>
 
-        {version.note && version.note !== 'Version envoyée avec la demande de devis' && (
+        {version.note && partagee && (
           <p className="rounded-2xl bg-white border border-stone-200/80 px-4 py-3 text-sm">« {version.note} »</p>
         )}
 
