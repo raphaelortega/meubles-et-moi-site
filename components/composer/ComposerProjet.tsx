@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
 import { ArticleProjet, Piece3D, PoseManuelle, MeubleScene, planLogement, pieceParDefaut } from '@/lib/plan3d';
-import { aUnDessin } from '@/lib/modeles3d';
+import { aUneVignette } from '@/lib/modeles3d';
 import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPlan, ajouterMinimumLegal } from '@/lib/projet';
 import { Plan3D, Vignette, glisseCatalogue } from './Plan3D';
 import { ImportPlan } from './ImportPlan';
@@ -30,7 +30,7 @@ const ICONES: Record<string, React.ElementType> = {
 };
 
 const IconeMeuble: React.FC<{ id: string; options: Record<string, string>; className: string }> = ({ id, options, className }) => {
-  if (aUnDessin(id)) return <Vignette meubleId={id} options={options} className={className} />;
+  if (aUneVignette(id)) return <Vignette meubleId={id} options={options} className={className} />;
   const Icone = ICONES[id] ?? Package;
   return (
     <span className={`${className} flex items-center justify-center`}>

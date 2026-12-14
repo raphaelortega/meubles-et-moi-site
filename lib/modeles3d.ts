@@ -1,7 +1,7 @@
 // Dessins 3D des meubles du catalogue (data/catalogue.ts), dans leur repère local :
 // emprise w (x) × d (y), face avant tournée vers +y, posés en z = 0.
 // Les volumes d'un même meuble ne doivent pas se chevaucher (sinon l'ordre de dessin se trompe).
-import { box, cyl, sph, eclaircir, assombrir, Prim } from './iso3d';
+import { box, cyl, sph, vitre, eclaircir, assombrir, Prim } from './iso3d';
 import { teinte } from '@/data/catalogue';
 
 /**
@@ -699,3 +699,148 @@ export function modele(id: string, options: Opts): Modele | null {
 }
 
 export const aUnDessin = (id: string) => id in MODELES;
+
+// --- objets dessinés seulement en vignette (catalogue, liste) : ils ne sont pas posés sur le plan ---------
+
+const objet = (prims: Prim[]): Modele => ({ w: 0.5, d: 0.5, h: 0.5, placement: 'surface', prims });
+
+/** Pli de tissu suspendu : bandes alternées, plus ou moins profondes */
+function pans(x0: number, largeur: number, h: number, c: string, voile: boolean): Prim[] {
+  const n = 6;
+  const l = largeur / n;
+  return Array.from({ length: n }, (_, i) => {
+    const cc = i % 2 ? assombrir(c, 0.1) : c;
+    const d = i % 2 ? 0.035 : 0.06;
+    return voile ? vitre(x0 + i * l, 0.02, 0, l, d, h, eclaircir(cc, 0.1), 0.7) : box(x0 + i * l, 0.02, 0, l, d, h, cc);
+  });
+}
+
+/** Linge plié : piles de rectangles, avec un liseré sur l'avant */
+function pile(couleurs: string[], w: number, d: number, e: number, lisere?: string): Prim[] {
+  const p: Prim[] = [];
+  couleurs.forEach((c, i) => {
+    const r = i * 0.015;
+    p.push(box(r, r, i * e, w - 2 * r, d - 2 * r, e, c));
+    if (lisere) p.push(box(r + 0.03, d - r, i * e + e * 0.35, w - 2 * r - 0.06, 0.003, e * 0.25, lisere));
+  });
+  return p;
+}
+
+const SEULEMENT_VIGNETTE: Record<string, Fabrique> = {
+  luminaire: (o) => {
+    const c = teinte(o.couleur, BLANC);
+    return objet([
+      cyl(0, 0, 0.62, 0.06, 0.03, c),
+      box(-0.006, -0.006, 0.36, 0.012, 0.012, 0.26, NOIR),
+      cyl(0, 0, 0.3, 0.06, 0.06, assombrir(c, 0.05)),
+      cyl(0, 0, 0.12, 0.2, 0.18, assombrir(c, 0.06)),
+      sph(0, 0, 0.1, 0.05, '#F6E7B0'),
+    ]);
+  },
+  rideaux: (o) => {
+    const occultant = o.type === 'Rideaux occultants';
+    const c = teinte(o.couleur, occultant ? '#9A9893' : '#E8DFCF');
+    return objet([box(-0.05, 0, 1.12, 1.5, 0.03, 0.03, NOIR), ...pans(0, 0.62, 1.1, c, !occultant), ...pans(0.78, 0.62, 1.1, c, !occultant)]);
+  },
+  'rideaux-occultants': (o) => {
+    const c = teinte(o.couleur, '#9A9893');
+    return objet([box(-0.05, 0, 1.12, 1.5, 0.03, 0.03, NOIR), ...pans(0, 0.62, 1.1, c, false), ...pans(0.78, 0.62, 1.1, c, false)]);
+  },
+  'coussins-plaid': (o) => {
+    const c = teinte(o.couleur, '#D9C6A5');
+    const plaid = assombrir(c, 0.25);
+    return objet([
+      ...pile([plaid, eclaircir(plaid, 0.08), plaid], 0.6, 0.42, 0.04, eclaircir(plaid, 0.4)),
+      box(0.04, 0.06, 0.12, 0.4, 0.13, 0.38, c),
+      box(0.12, 0.19, 0.12, 0.012, 0.012, 0.012, assombrir(c, 0.2)),
+      box(0.3, 0.22, 0.12, 0.26, 0.12, 0.26, eclaircir(c, 0.25)),
+    ]);
+  },
+  'linge-lit': (o) => {
+    const c = teinte(o.couleur, BLANC);
+    const ruban = '#C9B79A';
+    return objet([
+      ...pile([c, eclaircir(c, 0.3), c], 0.62, 0.45, 0.06),
+      box(0.06, 0.05, 0.18, 0.5, 0.34, 0.09, eclaircir(c, 0.4)),
+      // ruban qui tient la pile
+      box(0.28, 0.45, 0, 0.06, 0.004, 0.18, ruban),
+      box(0.28, 0.05, 0.27, 0.06, 0.34, 0.004, ruban),
+      box(0.28, 0.39, 0.18, 0.06, 0.004, 0.09, ruban),
+    ]);
+  },
+  'oreillers-couettes': () => {
+    const couette = '#F7F5F0';
+    const couture = '#D6CFC2';
+    return objet([
+      box(0, 0, 0, 0.75, 0.5, 0.24, couette),
+      // coutures du matelassage
+      ...[0.25, 0.5].map((x) => box(x - 0.002, 0.5, 0.02, 0.004, 0.003, 0.2, couture)),
+      ...[0.25, 0.5].map((x) => box(x - 0.002, 0.08, 0.24, 0.004, 0.42, 0.003, couture)),
+      box(0.08, 0.06, 0.243, 0.58, 0.36, 0.13, '#FFFFFF'),
+      box(0.08, 0.42, 0.3, 0.58, 0.003, 0.012, couture),
+    ]);
+  },
+  vaisselle: () =>
+    objet([
+      ...Array.from({ length: 5 }, (_, i) => cyl(0.15, 0.15, i * 0.018, 0.14 - (i === 4 ? 0.03 : 0), 0.018, i % 2 ? '#ECE8E0' : '#FBFAF7')),
+      cyl(0.4, 0.17, 0, 0.05, 0.02, '#E3DED4'),
+      cyl(0.4, 0.17, 0.02, 0.085, 0.06, '#FBFAF7'),
+      cyl(0.4, 0.17, 0.075, 0.07, 0.006, '#E3DED4'),
+    ]),
+  'verres-tasses': () =>
+    objet([
+      cyl(0.08, 0.1, 0, 0.04, 0.12, '#D7E4E8'),
+      cyl(0.08, 0.1, 0.04, 0.034, 0.05, '#BFD3DA'),
+      cyl(0.2, 0.06, 0, 0.04, 0.12, '#D7E4E8'),
+      cyl(0.27, 0.22, 0, 0.055, 0.1, '#C55D45'),
+      box(0.325, 0.215, 0.025, 0.03, 0.014, 0.05, '#C55D45'),
+      cyl(0.27, 0.22, 0.1, 0.05, 0.004, '#5A3A2A'),
+    ]),
+  couverts: () =>
+    objet([
+      cyl(0.1, 0.1, 0, 0.07, 0.13, '#C9A54C'),
+      box(0.07, 0.08, 0.13, 0.012, 0.012, 0.1, '#BFC3C7'),
+      sph(0.076, 0.086, 0.24, 0.022, '#D5D8DB'),
+      box(0.1, 0.1, 0.13, 0.012, 0.012, 0.13, '#BFC3C7'),
+      box(0.098, 0.095, 0.26, 0.016, 0.022, 0.04, '#D5D8DB'),
+      box(0.12, 0.08, 0.13, 0.012, 0.012, 0.08, '#BFC3C7'),
+      box(0.115, 0.075, 0.21, 0.024, 0.008, 0.045, '#D5D8DB'),
+    ]),
+  ustensiles: () =>
+    objet([
+      cyl(0.13, 0.13, 0, 0.12, 0.13, '#5B5E62'),
+      cyl(0.13, 0.13, 0.13, 0.12, 0.01, '#3E4144'),
+      sph(0.13, 0.13, 0.16, 0.025, NOIR),
+      box(0.25, 0.12, 0.08, 0.14, 0.025, 0.025, NOIR),
+      cyl(0.36, 0.38, 0, 0.13, 0.04, '#2E3033'),
+      box(0.36, 0.5, 0.02, 0.025, 0.2, 0.025, '#8A6A4A'),
+    ]),
+  'linge-cuisine': () => objet(pile(['#F4F1EA', '#E9E3D6', '#F4F1EA', '#E9E3D6'], 0.4, 0.28, 0.035, '#C55D45')),
+  'linge-toilette': () => objet(pile(['#DCE8EC', '#FBFAF7', '#DCE8EC', '#FBFAF7'], 0.45, 0.32, 0.07, '#7FA3B0')),
+  'kit-entretien': () =>
+    objet([
+      cyl(0.18, 0.2, 0, 0.13, 0.24, '#5E8FA8'),
+      cyl(0.18, 0.2, 0.24, 0.11, 0.005, '#3F6E86'),
+      sph(0.18, 0.2, 0.25, 0.08, '#C9C4B8'),
+      box(0.4, 0.15, 0, 0.26, 0.07, 0.05, '#C55D45'),
+      box(0.51, 0.175, 0.05, 0.03, 0.03, 1.0, '#B88A5A'),
+    ]),
+  'boite-outils': () =>
+    objet([
+      box(0, 0, 0, 0.45, 0.22, 0.17, '#C0392B'),
+      box(0, 0, 0.17, 0.45, 0.22, 0.04, '#A03024'),
+      box(0.12, 0.1, 0.21, 0.02, 0.02, 0.06, NOIR),
+      box(0.31, 0.1, 0.21, 0.02, 0.02, 0.06, NOIR),
+      box(0.12, 0.1, 0.27, 0.21, 0.02, 0.02, NOIR),
+      box(0.03, 0.3, 0, 0.3, 0.035, 0.035, '#B88A5A'),
+      box(0.3, 0.27, 0, 0.05, 0.1, 0.05, '#5B5E62'),
+    ]),
+};
+
+/** Dessin d'un article pour sa vignette : son modèle du plan, ou un dessin d'objet qui ne va pas sur le plan */
+export function dessinVignette(id: string, options: Opts): Modele | null {
+  const f = SEULEMENT_VIGNETTE[id];
+  return f ? f(normaliser(id, options)) : modele(id, options);
+}
+
+export const aUneVignette = (id: string) => id in MODELES || id in SEULEMENT_VIGNETTE;

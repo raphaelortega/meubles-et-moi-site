@@ -4,7 +4,7 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, 
 import { RotateCw, Pencil, Trash2, X, Plus, Minus, Maximize2, RefreshCw, Expand, Shrink } from 'lucide-react';
 import { trierEnCouches, formes, cadre, proj, versSol, poser, Forme, Prim, Vue3D } from '@/lib/iso3d';
 import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, fondPour, centreLogement, placerEtiquette, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
-import { modele } from '@/lib/modeles3d';
+import { modele, dessinVignette } from '@/lib/modeles3d';
 import { MEUBLE_PAR_ID } from '@/data/catalogue';
 
 /** Meuble du catalogue en train d'être glissé vers le plan (le navigateur ne donne son contenu qu'au moment du dépôt) */
@@ -765,7 +765,7 @@ export const Vignette: React.FC<{ meubleId: string; options: Record<string, stri
   const cle = `${meubleId}|${JSON.stringify(options)}`;
   let rendu = cache.get(cle);
   if (rendu === undefined) {
-    const m = modele(meubleId, options);
+    const m = dessinVignette(meubleId, options);
     if (m) {
       // les objets suspendus ou muraux sont dessinés posés, autour de l'origine
       const prims: Prim[] = m.prims;
