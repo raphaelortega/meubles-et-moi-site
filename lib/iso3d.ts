@@ -111,20 +111,52 @@ function boite(p: Prim): Boite {
   return { x0: p.x - p.r, x1: p.x + p.r, y0: p.y - p.r, y1: p.y + p.r, z0: p.z - p.r, z1: p.z + p.r };
 }
 
-/** Rectangle occupé à l'écran par un volume */
-interface Ecran { x0: number; x1: number; y0: number; y1: number }
+/** Contour d'un volume à l'écran : polygone convexe (enveloppe des 8 coins projetés) et son rectangle */
+interface Ecran { x0: number; x1: number; y0: number; y1: number; pts: [number, number][] }
+
+function enveloppe(points: [number, number][]): [number, number][] {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const croix = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const bas: [number, number][] = [];
+  for (const q of p) {
+    while (bas.length >= 2 && croix(bas[bas.length - 2], bas[bas.length - 1], q) <= 1e-9) bas.pop();
+    bas.push(q);
+  }
+  const haut: [number, number][] = [];
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (haut.length >= 2 && croix(haut[haut.length - 2], haut[haut.length - 1], q) <= 1e-9) haut.pop();
+    haut.push(q);
+  }
+  return bas.slice(0, -1).concat(haut.slice(0, -1));
+}
 
 function ecran(b: Boite, v: Vue3D): Ecran {
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [b.z0, b.z1]) {
-    const [a, c] = proj(x, y, z, v);
-    if (a < x0) x0 = a; if (a > x1) x1 = a; if (c < y0) y0 = c; if (c > y1) y1 = c;
-  }
-  return { x0, x1, y0, y1 };
+  const pts: [number, number][] = [];
+  for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [b.z0, b.z1]) pts.push(proj(x, y, z, v));
+  const env = enveloppe(pts);
+  return { x0: Math.min(...env.map((q) => q[0])), x1: Math.max(...env.map((q) => q[0])), y0: Math.min(...env.map((q) => q[1])), y1: Math.max(...env.map((q) => q[1])), pts: env };
 }
 
 const TOL = 0.1; // pixels
-const chevauche = (a: Ecran, b: Ecran) => a.x0 < b.x1 - TOL && b.x0 < a.x1 - TOL && a.y0 < b.y1 - TOL && b.y0 < a.y1 - TOL;
+/** Les contours se recouvrent-ils vraiment ? (rectangles d'abord, puis axes séparateurs des deux polygones) */
+function chevauche(a: Ecran, b: Ecran): boolean {
+  if (!(a.x0 < b.x1 - TOL && b.x0 < a.x1 - TOL && a.y0 < b.y1 - TOL && b.y0 < a.y1 - TOL)) return false;
+  for (const poly of [a.pts, b.pts]) {
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, y1] = poly[i];
+      const [x2, y2] = poly[(i + 1) % poly.length];
+      const nx = y1 - y2, ny = x2 - x1;
+      const l = Math.hypot(nx, ny);
+      if (l < 1e-9) continue;
+      let amin = Infinity, amax = -Infinity, bmin = Infinity, bmax = -Infinity;
+      for (const [x, y] of a.pts) { const t = (x * nx + y * ny) / l; if (t < amin) amin = t; if (t > amax) amax = t; }
+      for (const [x, y] of b.pts) { const t = (x * nx + y * ny) / l; if (t < bmin) bmin = t; if (t > bmax) bmax = t; }
+      if (amax <= bmin + TOL || bmax <= amin + TOL) return false;
+    }
+  }
+  return true;
+}
 
 const EPS = 0.001;
 // Objet plat posé au sol (tapis) : toujours dessiné sous les meubles
@@ -133,6 +165,9 @@ const plat = (b: Boite) => b.z1 - b.z0 <= 0.025 && b.z0 >= -0.001 && b.z0 <= 0.0
 /** a est-il derrière b ? (séparés le long d'un axe, a du côté opposé à l'observateur) */
 function derriere(a: Boite, b: Boite, c: number, s: number): boolean {
   if (plat(a) && !plat(b) && b.z0 >= -0.001) return true;
+  // vu d'en haut, ce qui est entièrement au-dessus est toujours devant : la hauteur l'emporte
+  if (a.z1 <= b.z0 + EPS) return true;
+  if (b.z1 <= a.z0 + EPS) return false;
   const enX = c >= 0 ? a.x1 <= b.x0 + EPS : a.x0 >= b.x1 - EPS;
   const enY = s >= 0 ? a.y1 <= b.y0 + EPS : a.y0 >= b.y1 - EPS;
   return enX || enY || a.z1 <= b.z0 + EPS;

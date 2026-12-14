@@ -6,6 +6,7 @@ import React, { useRef, useState } from 'react';
 import { X, Upload, Loader2, FileText, AlertCircle, Layers } from 'lucide-react';
 import type { Piece3D } from '@/lib/plan3d';
 import { convertirPlan, PlanLu, PLANS_MAX } from '@/lib/planImporte';
+import { enTetesAcces } from '@/lib/accesPlans';
 
 const COTE_MAX = 2000; // px : assez pour lire les cotes, assez léger pour l'envoi
 const PDF_MAX = 3_000_000;
@@ -106,7 +107,7 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, on
       try {
         rep = await fetch('/api/plan', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...enTetesAcces() },
           body: JSON.stringify({ fichiers: choisis.map((f) => ({ type: f.type, donnees: f.donnees })) }),
         });
       } catch {
@@ -245,7 +246,9 @@ export const ImportPlan: React.FC<ImportPlanProps> = ({ restants, onRestants, on
           )}
         </button>
         <p className="mt-2 text-center text-[11px] text-[#063B39]/55">
-          {restants > 0
+          {restants >= 999
+            ? 'Accès fondateurs : lectures sans limite'
+            : restants > 0
             ? `${restants} lecture${restants > 1 ? 's' : ''} de plan restante${restants > 1 ? 's' : ''} (${PLANS_MAX} par visiteur)`
             : 'Vous avez utilisé vos lectures de plan. Choisissez votre type de logement ou appelez-nous.'}
         </p>

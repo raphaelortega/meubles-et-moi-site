@@ -13,6 +13,7 @@ import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPl
 import { Plan3D, Vignette } from './Plan3D';
 import { ImportPlan } from './ImportPlan';
 import { PLANS_MAX } from '@/lib/planImporte';
+import { enTetesAcces } from '@/lib/accesPlans';
 
 // « Importer mon plan » (lecture par Claude, voir app/api/plan/route.ts). Coupure d'urgence :
 // NEXT_PUBLIC_IMPORT_PLAN=non sur Vercel (la politique de confidentialité suit la même variable).
@@ -67,7 +68,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   useEffect(() => {
     if (!IMPORT_PLAN) return;
     let annule = false;
-    fetch('/api/plan')
+    fetch('/api/plan', { headers: enTetesAcces() })
       .then((r) => (r.ok ? r.json() : { actif: false }))
       .then((j) => {
         if (annule) return;

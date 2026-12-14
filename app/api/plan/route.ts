@@ -8,6 +8,7 @@
 import { NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { getVercelOidcToken } from '@vercel/oidc';
+import { createHash, timingSafeEqual } from 'crypto';
 import { SCHEMA_PLAN, PlanLu } from '@/lib/planImporte';
 
 export const runtime = 'nodejs';
@@ -22,9 +23,23 @@ const FICHIERS_MAX = 2; // un plan par niveau (duplex)
 // - 3 lectures par visiteur, comptées dans un cookie ;
 // - 3 lectures par adresse IP sur 24 h (par instance de fonction).
 const PLANS_MAX = 3; // même valeur que PLANS_MAX dans lib/planImporte.ts
+const PLANS_ILLIMITE = 999; // « restants » renvoyé avec l'accès sans limite
 const COOKIE = 'mm_plans';
 const FENETRE_MS = 24 * 60 * 60 * 1000;
 const appels = new Map<string, number[]>();
+
+/**
+ * Accès sans limite réservé aux fondateurs : code secret choisi par eux dans la variable PLANS_CODE_ILLIMITE
+ * (Vercel, 12 caractères au moins), envoyé par le navigateur dans l'en-tête x-mm-acces.
+ * Les lectures restent payées (crédit AI Gateway ou Anthropic) : seul le compteur est levé.
+ */
+function accesIllimite(request: Request): boolean {
+  const attendu = process.env.PLANS_CODE_ILLIMITE ?? '';
+  const recu = request.headers.get('x-mm-acces') ?? '';
+  if (attendu.length < 12 || !recu) return false;
+  const h = (t: string) => createHash('sha256').update(t).digest();
+  return timingSafeEqual(h(attendu), h(recu));
+}
 
 function appelsRecents(ip: string): number[] {
   const maintenant = Date.now();
@@ -85,8 +100,9 @@ function lireJson(texte: string): PlanLu {
 
 /** Le site n'affiche « Importer mon plan » que si la lecture est activée (clé présente) */
 export async function GET(request: Request) {
-  const restants = Math.max(0, PLANS_MAX - lireCompteur(request));
-  return NextResponse.json({ actif: lectureActive(), restants }, { headers: { 'Cache-Control': 'no-store' } });
+  const illimite = accesIllimite(request);
+  const restants = illimite ? PLANS_ILLIMITE : Math.max(0, PLANS_MAX - lireCompteur(request));
+  return NextResponse.json({ actif: lectureActive(), restants, illimite }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: Request) {
@@ -95,8 +111,9 @@ export async function POST(request: Request) {
   }
 
   const ip = (request.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'inconnue';
-  const deja = lireCompteur(request);
-  const recents = appelsRecents(ip);
+  const illimite = accesIllimite(request);
+  const deja = illimite ? 0 : lireCompteur(request);
+  const recents = illimite ? [] : appelsRecents(ip);
   if (deja >= PLANS_MAX || recents.length >= PLANS_MAX) {
     return NextResponse.json(
       { erreur: `Vous avez déjà importé ${PLANS_MAX} plans. Pour un autre logement, choisissez le type de logement ou appelez-nous.`, restants: 0 },
@@ -144,8 +161,8 @@ export async function POST(request: Request) {
   const format = { type: 'json_schema' as const, schema: SCHEMA_PLAN as unknown as Record<string, unknown> };
 
   // la tentative est comptée dès maintenant : une lecture coûte, même si elle échoue
-  recents.push(Date.now());
-  const restants = Math.max(0, PLANS_MAX - deja - 1);
+  if (!illimite) recents.push(Date.now());
+  const restants = illimite ? PLANS_ILLIMITE : Math.max(0, PLANS_MAX - deja - 1);
   type Resultat = { corps: Record<string, unknown>; status: number };
   const repondre = (corps: Record<string, unknown>, status = 200): Resultat => ({ corps, status });
 
@@ -243,7 +260,7 @@ export async function POST(request: Request) {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store, no-transform',
       'X-Accel-Buffering': 'no',
-      'Set-Cookie': cookieCompteur(deja + 1),
+      ...(illimite ? {} : { 'Set-Cookie': cookieCompteur(deja + 1) }),
     },
   });
 }
