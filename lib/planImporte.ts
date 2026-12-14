@@ -1,11 +1,14 @@
 // « Importer mon plan » : le plan envoyé par le client est lu par l'API Claude (app/api/plan/route.ts),
 // qui renvoie les pièces sous forme de rectangles. Ce fichier convertit cette lecture en pièces
 // du plan 3D (lib/plan3d.ts). La reproduction est approximative : une illustration, pas un relevé.
-import type { Piece3D, TypePiece } from './plan3d';
+import type { Cote, Ouverture, Piece3D, TypePiece } from './plan3d';
 
 export const TYPES_LUS = ['sejour', 'cuisine', 'chambre', 'sdb', 'wc', 'entree', 'couloir', 'bureau', 'exterieur', 'escalier', 'autre'] as const;
 export type TypeLu = (typeof TYPES_LUS)[number];
 export const MURS_LUS = ['haut', 'bas', 'gauche', 'droite'] as const;
+/** porte : porte battante (dans la pièce où elle s'ouvre) ; passage : ouverture sans porte ;
+ *  ouvert : tout le côté est ouvert, sans mur ; entree : porte d'entrée du logement */
+export const OUVERTURES_LUES = ['porte', 'passage', 'ouvert', 'entree'] as const;
 
 export interface PieceLue {
   nom: string;
@@ -20,6 +23,7 @@ export interface PieceLue {
   /** Logement sur plusieurs niveaux : 0 = niveau le plus bas (coordonnées propres à chaque niveau) */
   niveau?: number;
   fenetres: { mur: (typeof MURS_LUS)[number]; position: number; largeur: number }[];
+  ouvertures?: { mur: (typeof MURS_LUS)[number]; type: (typeof OUVERTURES_LUES)[number]; position: number; largeur: number }[];
 }
 
 export interface PlanLu {
@@ -63,7 +67,7 @@ export const SCHEMA_PLAN = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['nom', 'indices', 'type', 'niveau', 'x', 'y', 'largeur', 'profondeur', 'fenetres'],
+        required: ['nom', 'indices', 'type', 'niveau', 'x', 'y', 'largeur', 'profondeur', 'fenetres', 'ouvertures'],
         properties: {
           nom: { type: 'string' },
           indices: { type: 'string', description: 'Texte écrit et équipements dessinés qui justifient le type de la pièce' },
@@ -83,6 +87,21 @@ export const SCHEMA_PLAN = {
                 mur: { type: 'string', enum: [...MURS_LUS] },
                 position: { type: 'number', description: 'Distance en mètres du début du mur (gauche ou haut) au centre de la fenêtre' },
                 largeur: { type: 'number' },
+              },
+            },
+          },
+          ouvertures: {
+            type: 'array',
+            description: "Portes et passages de cette pièce. Une porte intérieure est notée une seule fois, dans la pièce où son battant s'ouvre. Un passage ou un côté ouvert entre deux pièces est noté dans l'une des deux.",
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['mur', 'type', 'position', 'largeur'],
+              properties: {
+                mur: { type: 'string', enum: [...MURS_LUS] },
+                type: { type: 'string', enum: [...OUVERTURES_LUES] },
+                position: { type: 'number', description: "Distance en mètres du début du mur (gauche ou haut) au centre de l'ouverture (ignorée pour ouvert)" },
+                largeur: { type: 'number', description: 'Largeur du passage en mètres (≈ 0,8 pour une porte ; ignorée pour ouvert)' },
               },
             },
           },
@@ -239,10 +258,22 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
         const centre = arrondir(borner(nombre(f.position) || long / 2, largeur / 2 + 0.1, long - largeur / 2 - 0.1));
         return { mur: f.mur === 'haut' ? ('nord' as const) : ('ouest' as const), centre, largeur };
       })
-      .filter((f) => (f.mur === 'nord' ? p.y === 0 : p.x === 0)) // fenêtres seulement sur les murs extérieurs dessinés
       .slice(0, 3);
+    const COTE: Record<string, Cote> = { haut: 'nord', bas: 'sud', gauche: 'ouest', droite: 'est' };
+    const ouvertures: Ouverture[] = (Array.isArray(p.ouvertures) ? p.ouvertures : [])
+      .filter((o) => o && COTE[o.mur] && (OUVERTURES_LUES as readonly string[]).includes(o.type))
+      .map((o) => {
+        const mur = COTE[o.mur];
+        const long = mur === 'nord' || mur === 'sud' ? p.w : p.d;
+        if (o.type === 'ouvert') return { mur, centre: arrondir(long / 2), largeur: long, type: 'passage' as const };
+        const largeur = arrondir(borner(nombre(o.largeur) || 0.8, 0.5, long));
+        const centre = arrondir(borner(nombre(o.position) || long / 2, largeur / 2, long - largeur / 2));
+        return { mur, centre, largeur, type: o.type };
+      })
+      .slice(0, 8);
     const nom = (typeof p.nom === 'string' && p.nom.trim() ? p.nom.trim() : 'Pièce').slice(0, 30);
     const piece: Piece3D = { id, type, nom, x: arrondir(p.x + p.ox), y: p.y, w: p.w, d: p.d, fenetres };
+    if (ouvertures.length) piece.ouvertures = ouvertures;
     if (p.nomNiveau) Object.assign(piece, { niveau: p.niveau, nomNiveau: p.nomNiveau, ox: p.ox });
     return piece;
   });

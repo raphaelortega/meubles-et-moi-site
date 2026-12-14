@@ -23,8 +23,15 @@ export interface ArticleProjet {
 /** exterieur : balcon, terrasse ou loggia (sol extérieur, garde-corps, pas de murs) ; escalier : trémie, rien n'y est posé */
 export type TypePiece = 'sejour' | 'studio' | 'cuisine' | 'chambre' | 'sdb' | 'entree' | 'exterieur' | 'escalier' | 'autre';
 interface Fenetre { mur: 'nord' | 'ouest'; centre: number; largeur: number }
+export type Cote = 'nord' | 'sud' | 'est' | 'ouest';
+/**
+ * Ouverture dans un mur de la pièce : porte (le battant s'ouvre dans cette pièce), passage sans porte,
+ * ou porte d'entrée du logement. centre : distance depuis le début du mur (ouest pour nord et sud, nord pour ouest et est).
+ */
+export interface Ouverture { mur: Cote; centre: number; largeur: number; type: 'porte' | 'passage' | 'entree' }
 export interface Piece3D {
   id: string; type: TypePiece; nom: string; x: number; y: number; w: number; d: number; fenetres: Fenetre[];
+  ouvertures?: Ouverture[];
   /** Logement sur plusieurs niveaux : numéro du niveau (0 = le plus bas), son nom, et l'abscisse de son coin
    *  haut gauche (les niveaux sont dessinés côte à côte, chacun avec ses murs) */
   niveau?: number; nomNiveau?: string; ox?: number;
@@ -36,43 +43,48 @@ export interface Piece3D {
 
 const P = (id: string, type: TypePiece, nom: string, x: number, y: number, w: number, d: number, fenetres: Fenetre[] = []): Piece3D => ({ id, type, nom, x, y, w, d, fenetres });
 
+const porte = (mur: Cote, centre: number, largeur = 0.83): Ouverture => ({ mur, centre, largeur, type: 'porte' });
+const passage = (mur: Cote, centre: number, largeur: number): Ouverture => ({ mur, centre, largeur, type: 'passage' });
+const entree = (mur: Cote, centre: number): Ouverture => ({ mur, centre, largeur: 0.9, type: 'entree' });
+const avec = (p: Piece3D, ...ouvertures: Ouverture[]): Piece3D => ({ ...p, ouvertures });
+
 export function planLogement(typeLogement: string): Piece3D[] {
   if (typeLogement === 'Studio' || typeLogement === 'Studio / T1') {
     return [
       P('piece-principale', 'studio', 'Pièce principale', 0, 0, 6.2, 5, [{ mur: 'nord', centre: 2.45, largeur: 1.2 }, { mur: 'ouest', centre: 3.6, largeur: 1.2 }]),
-      P('sdb', 'sdb', 'Salle de bains', 6.2, 0, 2.4, 2.6),
-      P('entree', 'entree', 'Entrée', 6.2, 2.6, 2.4, 2.4),
+      avec(P('sdb', 'sdb', 'Salle de bains', 6.2, 0, 2.4, 2.6), porte('sud', 1.2, 0.73)),
+      avec(P('entree', 'entree', 'Entrée', 6.2, 2.6, 2.4, 2.4), passage('ouest', 1.3, 1.4), entree('sud', 1.2)),
     ];
   }
   if (typeLogement === 'T1 bis / petit T2' || typeLogement === 'T2') {
     return [
       P('sejour', 'sejour', 'Séjour', 0, 0, 6, 4.6, [{ mur: 'nord', centre: 4.4, largeur: 1.4 }]),
-      P('cuisine', 'cuisine', 'Cuisine', 0, 4.6, 3.2, 2.6, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]),
-      P('entree', 'entree', 'Entrée', 3.2, 4.6, 2.8, 2.6),
-      P('chambre-1', 'chambre', 'Chambre', 6, 0, 3.8, 4, [{ mur: 'nord', centre: 2.4, largeur: 1.2 }]),
-      P('sdb', 'sdb', 'Salle de bains', 6, 4, 3.8, 3.2),
+      avec(P('cuisine', 'cuisine', 'Cuisine', 0, 4.6, 3.2, 2.6, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]), passage('nord', 1.6, 1.6)),
+      avec(P('entree', 'entree', 'Entrée', 3.2, 4.6, 2.8, 2.6), passage('nord', 1.4, 1.2), entree('sud', 1.4)),
+      avec(P('chambre-1', 'chambre', 'Chambre', 6, 0, 3.8, 4, [{ mur: 'nord', centre: 2.4, largeur: 1.2 }]), porte('ouest', 3.3)),
+      avec(P('sdb', 'sdb', 'Salle de bains', 6, 4, 3.8, 3.2), porte('ouest', 1.6, 0.73)),
     ];
   }
   if (typeLogement === 'T2 bis / T3' || typeLogement === 'T3 / T3 bis') {
     return [
       P('sejour', 'sejour', 'Séjour', 0, 0, 6, 4.6, [{ mur: 'nord', centre: 4.4, largeur: 1.4 }]),
-      P('cuisine', 'cuisine', 'Cuisine', 0, 4.6, 3.2, 2.8, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]),
-      P('entree', 'entree', 'Entrée', 3.2, 4.6, 2.8, 2.8),
-      P('chambre-1', 'chambre', 'Chambre 1', 6, 0, 3.8, 3.8, [{ mur: 'nord', centre: 2.4, largeur: 1.2 }]),
-      P('chambre-2', 'chambre', 'Chambre 2', 6, 3.8, 3.8, 3.6),
-      P('sdb', 'sdb', 'Salle de bains', 9.8, 0, 2.6, 3.2),
+      avec(P('cuisine', 'cuisine', 'Cuisine', 0, 4.6, 3.2, 2.8, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]), passage('nord', 1.6, 1.6)),
+      avec(P('entree', 'entree', 'Entrée', 3.2, 4.6, 2.8, 2.8), passage('nord', 1.4, 1.2), entree('sud', 1.4)),
+      avec(P('chambre-1', 'chambre', 'Chambre 1', 6, 0, 3.8, 3.8, [{ mur: 'nord', centre: 2.4, largeur: 1.2 }]), porte('ouest', 3.2)),
+      avec(P('chambre-2', 'chambre', 'Chambre 2', 6, 3.8, 3.8, 3.6), porte('ouest', 1.6)),
+      avec(P('sdb', 'sdb', 'Salle de bains', 9.8, 0, 2.6, 3.2), porte('ouest', 2.6, 0.73)),
     ];
   }
   const t4 = [
     P('sejour', 'sejour', 'Séjour', 0, 0, 6.4, 4.8, [{ mur: 'nord', centre: 4.6, largeur: 1.5 }]),
-    P('cuisine', 'cuisine', 'Cuisine', 0, 4.8, 3.2, 2.8, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]),
-    P('entree', 'entree', 'Entrée', 3.2, 4.8, 3.2, 2.8),
-    P('chambre-1', 'chambre', 'Chambre 1', 6.4, 0, 3.6, 3.8, [{ mur: 'nord', centre: 2.3, largeur: 1.1 }]),
-    P('chambre-2', 'chambre', 'Chambre 2', 6.4, 3.8, 3.6, 3.8),
-    P('chambre-3', 'chambre', 'Chambre 3', 10, 0, 3.4, 3.8, [{ mur: 'nord', centre: 2.2, largeur: 1.1 }]),
-    P('sdb', 'sdb', 'Salle de bains', 10, 3.8, 3.4, 2.6),
+    avec(P('cuisine', 'cuisine', 'Cuisine', 0, 4.8, 3.2, 2.8, [{ mur: 'ouest', centre: 1.5, largeur: 1.0 }]), passage('nord', 1.6, 1.6)),
+    avec(P('entree', 'entree', 'Entrée', 3.2, 4.8, 3.2, 2.8), passage('nord', 1.6, 1.2), entree('sud', 1.6)),
+    avec(P('chambre-1', 'chambre', 'Chambre 1', 6.4, 0, 3.6, 3.8, [{ mur: 'nord', centre: 2.3, largeur: 1.1 }]), porte('ouest', 3.2)),
+    avec(P('chambre-2', 'chambre', 'Chambre 2', 6.4, 3.8, 3.6, 3.8), porte('ouest', 1.4)),
+    avec(P('chambre-3', 'chambre', 'Chambre 3', 10, 0, 3.4, 3.8, [{ mur: 'nord', centre: 2.2, largeur: 1.1 }]), porte('sud', 0.6)),
+    avec(P('sdb', 'sdb', 'Salle de bains', 10, 3.8, 3.4, 2.6), porte('ouest', 1.0, 0.73)),
   ];
-  if (typeLogement === 'T4 bis / T5') t4.push(P('chambre-4', 'chambre', 'Chambre 4', 6.4, 7.6, 3.6, 3.2));
+  if (typeLogement === 'T4 bis / T5') t4.push(avec(P('chambre-4', 'chambre', 'Chambre 4', 6.4, 7.6, 3.6, 3.2), porte('nord', 0.6)));
   return t4;
 }
 
@@ -682,8 +694,6 @@ const GARDE_CORPS = '#55595C';
 /** Escalier : marches montantes dans la trémie, la pièce reste vide (aucun meuble n'y est placé) */
 function dessinerEscalier(p: Piece3D, prims: Prim[]) {
   prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, PARQUET));
-  if (p.y > 0) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
-  if (p.x > (p.ox ?? 0)) prims.push(box(p.x - 0.04, p.y + (p.y > 0 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0 ? 0.04 : 0), 0.3, CLOISON));
   const long = Math.max(p.w, p.d);
   const n = Math.max(3, Math.min(14, Math.round(long / 0.25)));
   const pas = (long - 0.1) / n;
@@ -720,14 +730,161 @@ function dessinerExterieur(p: Piece3D, pieces: Piece3D[], prims: Prim[]) {
     }
     prims.push(horizontal ? box(x0, y0, H - 0.04, long, 0.04, 0.04, GARDE_CORPS) : box(x0, y0, H - 0.04, 0.04, long, 0.04, GARDE_CORPS));
   };
-  // côtés nord et ouest : façade basse si le logement est derrière, sinon garde-corps
-  if (touche('nord')) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
-  else rambarde(p.x, p.y, p.w, true);
-  if (touche('ouest')) prims.push(box(p.x - 0.04, p.y + 0.04, 0, 0.08, p.d - 0.04, 0.3, CLOISON));
-  else rambarde(p.x, p.y + 0.04, p.d - 0.04, false);
-  // côtés sud et est (au premier plan) : garde-corps seulement s'ils donnent dehors (sinon la pièce voisine dessine sa cloison)
+  // garde-corps sur les côtés qui donnent dehors ; le long du logement, c'est la pièce voisine qui dessine son mur
+  if (!touche('nord')) rambarde(p.x, p.y, p.w, true);
+  if (!touche('ouest')) rambarde(p.x, p.y + 0.04, p.d - 0.04, false);
   if (!touche('sud')) rambarde(p.x, p.y + p.d - 0.04, p.w, true);
   if (!touche('est')) rambarde(p.x + p.w - 0.04, p.y + 0.04, p.d - 0.08, false);
+}
+
+// ---------------------------------------------------------------------------
+// Murs, cloisons, portes et passages
+// ---------------------------------------------------------------------------
+
+const BAS = 0.4; // hauteur des cloisons, et des murs coupés au premier plan
+const HAUT_PORTE = 2.1;
+const HAUT_BATTANT = 0.75; // battant ouvert, coupé comme les cloisons
+const BATTANT = '#D2B48C';
+const PORTE_ENTREE = '#8A6A4A';
+const SEUIL = '#B89C78';
+const LETTRE: Record<Cote, 'N' | 'S' | 'E' | 'O'> = { nord: 'N', sud: 'S', est: 'E', ouest: 'O' };
+const OPPOSE: Record<Cote, Cote> = { nord: 'sud', sud: 'nord', est: 'ouest', ouest: 'est' };
+const COTES: Cote[] = ['nord', 'ouest', 'sud', 'est'];
+
+interface Seg { a0: number; a1: number }
+interface OuvertureAbs extends Seg { type: Ouverture['type']; dans: Piece3D }
+
+/** Bord d'une pièce : coordonnée du mur, étendue le long du mur, et sens vers l'extérieur de la pièce */
+function bord(p: Piece3D, cote: Cote) {
+  if (cote === 'nord') return { c: p.y, a0: p.x, a1: p.x + p.w, horiz: true, dehors: -1 };
+  if (cote === 'sud') return { c: p.y + p.d, a0: p.x, a1: p.x + p.w, horiz: true, dehors: 1 };
+  if (cote === 'ouest') return { c: p.x, a0: p.y, a1: p.y + p.d, horiz: false, dehors: -1 };
+  return { c: p.x + p.w, a0: p.y, a1: p.y + p.d, horiz: false, dehors: 1 };
+}
+
+function soustraire(segs: Seg[], trous: Seg[]): Seg[] {
+  let out = segs;
+  for (const t of trous) {
+    const suite: Seg[] = [];
+    for (const s of out) {
+      if (t.a1 <= s.a0 || t.a0 >= s.a1) { suite.push(s); continue; }
+      if (t.a0 > s.a0) suite.push({ a0: s.a0, a1: t.a0 });
+      if (t.a1 < s.a1) suite.push({ a0: t.a1, a1: s.a1 });
+    }
+    out = suite;
+  }
+  return out.filter((s) => s.a1 - s.a0 > 0.02);
+}
+
+/** Ouvertures d'une pièce sur un de ses côtés, en coordonnées du logement */
+function ouverturesDe(p: Piece3D, cote: Cote): OuvertureAbs[] {
+  const b = bord(p, cote);
+  return (p.ouvertures ?? [])
+    .filter((o) => o.mur === cote && o.largeur > 0.2)
+    .map((o) => {
+      const largeur = Math.min(o.largeur, b.a1 - b.a0);
+      const a0 = Math.min(Math.max(b.a0 + o.centre - largeur / 2, b.a0), b.a1 - largeur);
+      return { a0, a1: a0 + largeur, type: o.type, dans: p };
+    });
+}
+
+/**
+ * Murs d'un logement : les murs extérieurs suivent le contour réel des pièces (en entier au fond de la vue,
+ * coupés bas au premier plan), les cloisons séparent les pièces voisines, et les portes et passages les ouvrent.
+ * Renvoie aussi, pour chaque pièce, les zones à laisser libres devant les portes et les passages.
+ */
+function calculerMurs(pieces: Piece3D[], fond: Array<'N' | 'S' | 'E' | 'O'>) {
+  const prims: Prim[] = [];
+  const degagements: Record<string, Rect[]> = {};
+  const exterieurs: { p: Piece3D; cote: Cote; segs: Seg[] }[] = [];
+  const parNiveau = new Map<number, Piece3D[]>();
+  for (const p of pieces) if (p.type !== 'exterieur') parNiveau.set(p.ox ?? 0, [...(parNiveau.get(p.ox ?? 0) ?? []), p]);
+
+  const pave = (horiz: boolean, a0: number, a1: number, c0: number, ep: number, z: number, h: number, couleur: string) =>
+    prims.push(horiz ? box(a0, c0, z, a1 - a0, ep, h, couleur) : box(c0, a0, z, ep, a1 - a0, h, couleur));
+
+  const degager = (r: Piece3D, horiz: boolean, c: number, a0: number, a1: number, prof: number) => {
+    const p = Math.min(prof, (horiz ? r.d : r.w) - 0.1);
+    const versSud = horiz ? r.y + r.d / 2 > c : r.x + r.w / 2 > c;
+    const rect: Rect = horiz
+      ? { x0: a0 - r.x, x1: a1 - r.x, y0: versSud ? 0 : r.d - p, y1: versSud ? p : r.d, h: 0 }
+      : { y0: a0 - r.y, y1: a1 - r.y, x0: versSud ? 0 : r.w - p, x1: versSud ? p : r.w, h: 0 };
+    (degagements[r.id] ??= []).push(rect);
+  };
+
+  /** Battant ouvert à 90° dans la pièce où il s'ouvre, charnière au début de l'ouverture */
+  const battant = (o: OuvertureAbs, horiz: boolean, c: number) => {
+    const r = o.dans;
+    const L = Math.max(0.3, Math.min(o.a1 - o.a0 - 0.04, (horiz ? r.d : r.w) - 0.15));
+    const versSud = horiz ? r.y + r.d / 2 > c : r.x + r.w / 2 > c;
+    const c0 = versSud ? c : c - L;
+    const couleur = o.type === 'entree' ? PORTE_ENTREE : BATTANT;
+    prims.push(horiz ? box(o.a0 + 0.02, c0, 0, 0.04, L, HAUT_BATTANT, couleur) : box(c0, o.a0 + 0.02, 0, L, 0.04, HAUT_BATTANT, couleur));
+    return L;
+  };
+
+  parNiveau.forEach((salles) => {
+    for (const p of salles) {
+      for (const cote of COTES) {
+        const b = bord(p, cote);
+        const voisines = salles
+          .filter((q) => q !== p && Math.abs(bord(q, OPPOSE[cote]).c - b.c) < 0.06)
+          .map((q) => {
+            const bq = bord(q, OPPOSE[cote]);
+            return { q, a0: Math.max(b.a0, bq.a0), a1: Math.min(b.a1, bq.a1) };
+          })
+          .filter((v) => v.a1 - v.a0 > 0.02);
+        const propres = ouverturesDe(p, cote);
+
+        // --- murs extérieurs ---
+        const ext = soustraire([{ a0: b.a0, a1: b.a1 }], voisines);
+        if (ext.length) exterieurs.push({ p, cote, segs: ext });
+        const haut = fond.includes(LETTRE[cote]);
+        const c0 = b.dehors < 0 ? b.c - 0.12 : b.c;
+        for (const seg of ext) {
+          // sur un mur extérieur, seules les portes comptent (un « côté ouvert » ne concerne que les pièces voisines)
+          const ouv = propres.filter((o) => o.type !== 'passage' && o.a0 < seg.a1 - 0.01 && o.a1 > seg.a0 + 0.01).map((o) => ({ ...o, a0: Math.max(o.a0, seg.a0), a1: Math.min(o.a1, seg.a1) }));
+          // prolongé de l'épaisseur du mur aux angles de la pièce, pour fermer les coins
+          const a0 = Math.abs(seg.a0 - b.a0) < 0.01 ? seg.a0 - 0.12 : seg.a0;
+          const a1 = Math.abs(seg.a1 - b.a1) < 0.01 ? seg.a1 + 0.12 : seg.a1;
+          for (const plein of soustraire([{ a0, a1 }], ouv)) pave(b.horiz, plein.a0, plein.a1, c0, 0.12, -0.12, (haut ? HAUTEUR_MUR : BAS) + 0.12, MUR);
+          for (const o of ouv) {
+            if (haut) {
+              // linteau au-dessus de l'ouverture, porte fermée dessinée dans le mur
+              pave(b.horiz, o.a0, o.a1, c0, 0.12, HAUT_PORTE, HAUTEUR_MUR - HAUT_PORTE, MUR);
+              if (o.type !== 'passage') pave(b.horiz, o.a0 + 0.04, o.a1 - 0.04, c0 + 0.035, 0.05, 0, HAUT_PORTE - 0.02, o.type === 'entree' ? PORTE_ENTREE : BATTANT);
+              degager(p, b.horiz, b.c, o.a0, o.a1, 0.6);
+            } else {
+              pave(b.horiz, o.a0, o.a1, c0, 0.12, 0, 0.012, SEUIL);
+              const L = o.type === 'passage' ? 0.6 : battant(o, b.horiz, b.c);
+              degager(p, b.horiz, b.c, o.a0, o.a1, Math.max(0.6, L));
+            }
+          }
+        }
+
+        // --- cloisons entre pièces (dessinées une fois, depuis le côté nord ou ouest) ---
+        if (cote !== 'nord' && cote !== 'ouest') continue;
+        for (const v of voisines) {
+          const ouv = [...propres, ...ouverturesDe(v.q, OPPOSE[cote])]
+            .filter((o) => o.a0 < v.a1 - 0.01 && o.a1 > v.a0 + 0.01)
+            .map((o) => ({ ...o, a0: Math.max(o.a0, v.a0), a1: Math.min(o.a1, v.a1) }));
+          for (const plein of soustraire([{ a0: v.a0, a1: v.a1 }], ouv)) pave(b.horiz, plein.a0, plein.a1, b.c - 0.04, 0.08, 0, BAS, CLOISON);
+          for (const o of ouv) {
+            const L = o.type === 'passage' ? 0.6 : battant(o, b.horiz, b.c);
+            if (o.type !== 'passage') pave(b.horiz, o.a0, o.a1, b.c - 0.04, 0.08, 0, 0.012, SEUIL);
+            // devant l'ouverture, des deux côtés
+            degager(p, b.horiz, b.c, o.a0, o.a1, o.dans === p ? Math.max(0.6, L) : 0.6);
+            degager(v.q, b.horiz, b.c, o.a0, o.a1, o.dans === v.q ? Math.max(0.6, L) : 0.6);
+          }
+        }
+      }
+    }
+  });
+
+  /** Le morceau [a0, a1] de ce côté de la pièce est-il un mur extérieur ? */
+  const surMurExterieur = (p: Piece3D, cote: Cote, a0: number, a1: number) =>
+    exterieurs.some((e) => e.p === p && e.cote === cote && e.segs.some((s) => a0 >= s.a0 - 0.01 && a1 <= s.a1 + 0.01));
+  return { prims, degagements, surMurExterieur };
 }
 
 export type RotationVue = 0 | 90 | 180 | 270;
@@ -797,9 +954,14 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], ro
     const [ex, ey] = proj((v.x0 + v.x1) / 2, v.y1 - 0.2, 0);
     etiquettes.push({ nom: p.nom, x: ex, y: ey });
   };
-  /** Une fenêtre n'est dessinée que sur un mur du fond */
-  const murVisible = (p: Piece3D, mur: 'nord' | 'ouest') =>
-    mur === 'nord' ? fond.includes('N') && proche(p.y, 0) : fond.includes('O') && proche(p.x, p.ox ?? 0);
+  const murs = calculerMurs(pieces, fond);
+  prims.push(...murs.prims);
+  /** Une fenêtre n'est dessinée que sur un mur extérieur du fond de la vue */
+  const murVisible = (p: Piece3D, mur: 'nord' | 'ouest', f?: { centre: number; largeur: number }) => {
+    if (!fond.includes(mur === 'nord' ? 'N' : 'O')) return false;
+    const debut = mur === 'nord' ? p.x : p.y;
+    return f ? murs.surMurExterieur(p, mur, debut + f.centre - f.largeur / 2, debut + f.centre + f.largeur / 2) : true;
+  };
 
   for (const p of pieces) {
     if (p.type === 'escalier') {
@@ -814,18 +976,8 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], ro
     }
     const sol = p.type === 'cuisine' || p.type === 'sdb' ? CARRELAGE : PARQUET;
     prims.push(box(p.x, p.y, -0.12, p.w, p.d, 0.12, sol));
-    const ox = p.ox ?? 0;
-    const H = HAUTEUR_MUR + 0.12;
-    // murs extérieurs : seulement ceux du fond de la vue, pour voir l'intérieur
-    if (proche(p.y, 0) && fond.includes('N')) prims.push(box(p.x, -0.12, -0.12, p.w, 0.12, H, MUR));
-    if (proche(p.x, ox) && fond.includes('O')) prims.push(box(ox - 0.12, p.y, -0.12, 0.12, p.d, H, MUR));
-    if (proche(p.x + p.w, finX(ox)) && fond.includes('E')) prims.push(box(p.x + p.w, p.y, -0.12, 0.12, p.d, H, MUR));
-    if (proche(p.y + p.d, finY(ox)) && fond.includes('S')) prims.push(box(p.x, p.y + p.d, -0.12, p.w, 0.12, H, MUR));
-    // cloisons basses entre les pièces
-    if (p.y > 0.01) prims.push(box(p.x, p.y - 0.04, 0, p.w, 0.08, 0.3, CLOISON));
-    if (p.x > ox + 0.01) prims.push(box(p.x - 0.04, p.y + (p.y > 0.01 ? 0.04 : 0), 0, 0.08, p.d - (p.y > 0.01 ? 0.04 : 0), 0.3, CLOISON));
     for (const f of p.fenetres) {
-      if (!murVisible(p, f.mur)) continue;
+      if (!murVisible(p, f.mur, f)) continue;
       const a0 = f.centre - f.largeur / 2;
       if (f.mur === 'nord') {
         prims.push(box(p.x + a0, p.y, 0.9, f.largeur, 0.012, 1.3, '#FFFFFF'), box(p.x + a0 + 0.06, p.y + 0.012, 0.96, f.largeur - 0.12, 0.003, 1.18, '#BCD6E2'), box(p.x + f.centre - 0.02, p.y + 0.015, 0.96, 0.04, 0.004, 1.18, '#FFFFFF'));
@@ -850,12 +1002,14 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], ro
       }
     }
     const s = new Salle(p);
+    // rien devant les portes et les passages
+    s.occ.push(...(murs.degagements[p.id] ?? []));
     composer(s, instances);
     // rideaux aux fenêtres
     for (const r of ici.filter((a) => a.meubleId === 'rideaux' || a.meubleId === 'rideaux-occultants')) {
       const c = teinte(r.options.couleur, '#D8CBB3');
       for (const f of p.fenetres) {
-        if (!murVisible(p, f.mur)) continue;
+        if (!murVisible(p, f.mur, f)) continue;
         const a0 = f.centre - f.largeur / 2 - 0.3;
         const a1 = f.centre + f.largeur / 2 + 0.02;
         for (const a of [a0, a1]) {
@@ -877,10 +1031,6 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], ro
   const vus = tournerVue(rep, prims);
   niveaux.forEach((ps, ox) => {
     const v = rectVue(rep, ox, 0, finX(ox) - ox, finY(ox));
-    // poteau seulement si une pièce occupe cet angle (sinon il flotterait dans le vide, plan en L)
-    const [ax, ay] = depuisVue(rep, v.x0, v.y0);
-    const occupe = ps.some((p) => p.type !== 'exterieur' && [p.x, p.x + p.w].some((x) => proche(x, ax)) && [p.y, p.y + p.d].some((y) => proche(y, ay)));
-    if (occupe) vus.push(box(v.x0 - 0.12, v.y0 - 0.12, -0.12, 0.12, 0.12, HAUTEUR_MUR + 0.12, MUR));
     const nomNiveau = ps.find((p) => p.nomNiveau)?.nomNiveau;
     if (niveaux.size > 1 && nomNiveau) {
       const [tx, ty] = proj((v.x0 + v.x1) / 2, v.y0 - 0.12, HAUTEUR_MUR + 0.9);
