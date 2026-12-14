@@ -87,7 +87,7 @@ export function ajouterMinimumLegal(articles: ArticleProjet[], pieces: Piece3D[]
 }
 
 /** Texte de la liste, regroupée par pièce, pour l'e-mail de demande de devis */
-export function formaterListe(articles: ArticleProjet[], pieces: Piece3D[]): string {
+export function formaterListe(articles: ArticleProjet[], pieces: Piece3D[], photosSurLaFiche = false): string {
   if (articles.length === 0) return 'Aucun meuble sélectionné (à définir ensemble)';
   const groupes: { nom: string; lignes: string[] }[] = [];
   const ordre = [...pieces.map((p) => ({ id: p.id as string | null, nom: p.nom })), { id: null, nom: 'Linge & maison' }];
@@ -99,7 +99,12 @@ export function formaterListe(articles: ArticleProjet[], pieces: Piece3D[]): str
       lignes: ici.map((a) => {
         const nom = MEUBLE_PAR_ID[a.meubleId]?.nom ?? a.meubleId;
         const opts = resumeOptions(a);
-        const photos = (a.photos ?? []).map((u, k) => `\n   📷 Photo d'inspiration${a.photos!.length > 1 ? ` ${k + 1}` : ''} : ${u}`).join('');
+        const nb = a.photos?.length ?? 0;
+        const photos = !nb
+          ? ''
+          : photosSurLaFiche
+            ? `\n   📷 ${nb} photo${nb > 1 ? 's' : ''} d'inspiration (sur la fiche projet)`
+            : a.photos!.map((u, k) => `\n   📷 Photo d'inspiration${nb > 1 ? ` ${k + 1}` : ''} : ${u}`).join('');
         return `• ${nom} ×${a.quantite}${opts ? ` — ${opts}` : ''}${a.precisions.trim() ? ` — « ${a.precisions.trim()} »` : ''}${photos}`;
       }),
     });

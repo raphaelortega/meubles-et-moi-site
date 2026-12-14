@@ -22,7 +22,7 @@ import { ComposerProjet } from '@/components/composer/ComposerProjet';
 import { ArticleProjet, Piece3D, planLogement } from '@/lib/plan3d';
 import { decrirePlan, relirePlan } from '@/lib/planImporte';
 import { formaterListe, nettoyerListe, nombreArticles } from '@/lib/projet';
-import { lienDuProjet, ProjetPartage, VersionProjet } from '@/lib/partage';
+import { codeDuProjet, lienDuCode, lienDuProjet, ProjetPartage, VersionProjet } from '@/lib/partage';
 
 // Liste de meubles en cours, gardée dans le navigateur du visiteur pour ne pas la perdre en fermant la fenêtre
 const CLE_PROJET = 'mm_projet_meubles';
@@ -303,16 +303,31 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       return;
     }
 
-    // lien vers la simulation 3D, joint à la demande (version suivante, au nom du client)
+    // lien vers la simulation 3D, joint à la demande (version suivante, au nom du client),
+    // et fiche projet (tableau + photos) à une adresse courte pour l'e-mail
     let lienProjet = '';
+    let lienFiche = '';
     if (articles.length) {
       try {
         const n = (versions[versions.length - 1]?.n ?? 0) + 1;
-        lienProjet = await lienDuProjet({
+        const code = await codeDuProjet({
           surface,
+          type: currentTier.typeLabel,
           plan: planImporte,
           versions: [...versions, { n, auteur: formData.prenom.trim(), date: new Date().toISOString(), note: 'Version envoyée avec la demande de devis', articles }],
         });
+        lienProjet = lienDuCode(window.location.origin, code);
+        try {
+          const r = await fetch('/api/fiche', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code }),
+          });
+          const d = (await r.json().catch(() => ({}))) as { id?: string };
+          if (r.ok && d.id) lienFiche = `${window.location.origin}/fiche/${d.id}`;
+        } catch {
+          // la demande part avec le lien long
+        }
       } catch {
         // le devis part sans le lien
       }
@@ -332,7 +347,11 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       email: formData.email.trim(),
       quartier_ville: formData.ville.trim() || 'Lyon',
       connu_par: formData.connu_par || 'Non renseigné',
-      liste_meubles: (planImporte ? `PLAN ENVOYÉ PAR LE CLIENT (reproduction approximative) : ${decrirePlan(planImporte)}\n\n` : '') + formaterListe(articles, piecesPlan) + (lienProjet ? `\n\n🔗 SIMULATION 3D (ouvrir le lien pour voir et modifier le projet) :\n${lienProjet}` : ''),
+      liste_meubles:
+        (lienFiche ? `📋 FICHE PROJET (tableau des meubles, photos et simulation 3D) :\n${lienFiche}\n\n` : '') +
+        (planImporte ? `PLAN ENVOYÉ PAR LE CLIENT (reproduction approximative) : ${decrirePlan(planImporte)}\n\n` : '') +
+        formaterListe(articles, piecesPlan, Boolean(lienFiche)) +
+        (!lienFiche && lienProjet ? `\n\n🔗 SIMULATION 3D (ouvrir le lien pour voir et modifier le projet) :\n${lienProjet}` : ''),
       nombre_articles: totalArticles,
     };
 

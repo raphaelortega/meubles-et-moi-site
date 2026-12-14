@@ -21,6 +21,8 @@ export interface VersionProjet {
 
 export interface ProjetPartage {
   surface: number;
+  /** Type de logement (T2, T3…), pour nommer les pièces du plan type sur la fiche projet */
+  type?: string;
   plan: Piece3D[] | null;
   /** Toutes les versions, de la plus ancienne à la plus récente : la dernière est celle qu'on ouvre */
   versions: VersionProjet[];
@@ -47,15 +49,21 @@ async function transformer(donnees: Uint8Array, flux: CompressionStream | Decomp
   return new Uint8Array(await new Response(sortie).arrayBuffer());
 }
 
-/** Lien complet vers le projet, sur le site en cours */
-export async function lienDuProjet(projet: ProjetPartage): Promise<string> {
+/** Projet compressé, tel qu'il est placé dans l'ancre du lien */
+export async function codeDuProjet(projet: ProjetPartage): Promise<string> {
   const p: ProjetPartage = { ...projet, versions: projet.versions.slice(-VERSIONS_MAX) };
   const json = new TextEncoder().encode(JSON.stringify(p));
-  let code: string;
-  if (typeof CompressionStream !== 'undefined') code = 'd' + versBase64(await transformer(json, new CompressionStream('deflate-raw')));
-  else code = 'j' + versBase64(json);
-  return `${window.location.origin}/#${ANCRE}${code}`;
+  if (typeof CompressionStream !== 'undefined') return 'd' + versBase64(await transformer(json, new CompressionStream('deflate-raw')));
+  return 'j' + versBase64(json);
 }
+
+/** Lien complet vers le projet, sur le site en cours */
+export async function lienDuProjet(projet: ProjetPartage): Promise<string> {
+  return `${window.location.origin}/#${ANCRE}${await codeDuProjet(projet)}`;
+}
+
+/** Lien vers la simulation 3D à partir d'un code déjà calculé */
+export const lienDuCode = (origine: string, code: string) => `${origine}/#${ANCRE}${code}`;
 
 /** Projet contenu dans l'ancre de l'adresse, ou null */
 export async function lireProjetDeLAdresse(ancre: string): Promise<ProjetPartage | null> {
@@ -79,6 +87,7 @@ export async function lireProjetDeLAdresse(ancre: string): Promise<ProjetPartage
     if (!versions.length) return null;
     return {
       surface: typeof brut.surface === 'number' && brut.surface > 5 && brut.surface < 1000 ? brut.surface : 42,
+      type: typeof brut.type === 'string' ? brut.type.slice(0, 40) : undefined,
       plan: brut.plan ? relirePlan(brut.plan) : null,
       versions,
     };

@@ -106,6 +106,12 @@ export default function PolitiqueConfidentialitePage() {
           apparaissent des personnes ou des informations personnelles. Chaque photo est supprimée automatiquement un an
           après son envoi, et vous pouvez nous demander de la supprimer plus tôt, à tout moment (section 7, « Vos droits »).
         </p>
+        <p>
+          <strong>Fiche projet :</strong> quand vous envoyez votre demande, la liste de vos meubles (avec vos choix, vos
+          précisions et vos photos d’inspiration) est enregistrée au même endroit sous forme de fiche, à une adresse
+          impossible à deviner, pour que nous puissions la consulter facilement. Elle ne contient ni votre nom, ni votre
+          téléphone, ni votre e-mail. Elle est supprimée automatiquement un an après son envoi, ou plus tôt sur simple demande.
+        </p>
       </SectionLegale>
 
       <SectionLegale titre="4. Pixel Meta (publicité)">
