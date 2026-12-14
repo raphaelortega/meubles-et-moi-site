@@ -124,6 +124,8 @@ export const MEUBLES: Meuble[] = [
   { id: 'tapis-salon', nom: 'Tapis', zone: 'salon', options: [taille(['Petit (≈ 120 × 170)', 'Moyen (≈ 160 × 230)', 'Grand (≈ 200 × 300)'], 'Moyen (≈ 160 × 230)'), couleurs('Beige', C_TEXTILE)] },
   { id: 'lampadaire', nom: 'Lampadaire', zone: 'salon', options: [couleurs('Beige', C_LUMINAIRE)] },
   { id: 'lampe-poser', nom: 'Lampe à poser', zone: 'salon', options: [couleurs('Blanc', C_LUMINAIRE)] },
+  // pas de dessin : figure seulement dans la liste, pas sur le plan
+  { id: 'luminaire', nom: 'Luminaire', zone: 'salon', aide: "N'apparaît pas sur le plan. Précisez la pièce et le style souhaité dans « Précisions ».", options: [couleurs('Blanc', C_LUMINAIRE)] },
   { id: 'plante', nom: "Plante d'intérieur", zone: 'salon', options: [taille(['Petite', 'Moyenne', 'Grande'], 'Moyenne'), choix('type', 'Type', ['Naturelle', 'Artificielle'])] },
   { id: 'rideaux', nom: 'Rideaux / voilages', zone: 'salon', aide: 'À suspendre sur les tringles ou rails déjà en place (nous ne perçons pas). Indiquez le nombre de fenêtres dans « Précisions » si vous le connaissez.', options: [choix('type', 'Type', ['Voilage', 'Rideaux occultants']), couleurs('Beige', C_LINGE)] },
   { id: 'coussins-plaid', nom: 'Coussins & plaid', zone: 'salon', options: [couleurs('Beige', C_CANAPE)] },

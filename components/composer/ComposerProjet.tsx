@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info, Upload, RotateCcw,
-  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles,
+  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles, Lamp,
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
 import { ArticleProjet, Piece3D, PoseManuelle, MeubleScene, planLogement, pieceParDefaut } from '@/lib/plan3d';
@@ -26,7 +26,7 @@ const CHAISE_DE: Record<string, string> = { 'table-manger': 'chaise', 'table-jar
 const ICONES: Record<string, React.ElementType> = {
   vaisselle: Utensils, couverts: Utensils, ustensiles: Utensils, 'verres-tasses': GlassWater,
   'linge-cuisine': Shirt, 'linge-toilette': Shirt, 'oreillers-couettes': BedDouble,
-  'kit-entretien': SprayCan, 'boite-outils': Wrench,
+  'kit-entretien': SprayCan, 'boite-outils': Wrench, luminaire: Lamp,
 };
 
 const IconeMeuble: React.FC<{ id: string; options: Record<string, string>; className: string }> = ({ id, options, className }) => {
