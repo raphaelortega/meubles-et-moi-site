@@ -21,10 +21,12 @@ import { ComposerProjet } from '@/components/composer/ComposerProjet';
 import { ArticleProjet, Piece3D, planLogement } from '@/lib/plan3d';
 import { decrirePlan, relirePlan } from '@/lib/planImporte';
 import { formaterListe, nettoyerListe, nombreArticles } from '@/lib/projet';
+import { lienDuProjet, ProjetPartage, VersionProjet } from '@/lib/partage';
 
 // Liste de meubles en cours, gardée dans le navigateur du visiteur pour ne pas la perdre en fermant la fenêtre
 const CLE_PROJET = 'mm_projet_meubles';
 const CLE_PLAN = 'mm_plan_importe';
+const CLE_VERSIONS = 'mm_versions_projet';
 const ETAPES = ['Logement', 'Meubles', 'Coordonnées'] as const;
 
 // Correspondance surface → type de logement (aucun prix : aucun tarif n'est validé par les fondateurs)
@@ -127,6 +129,8 @@ interface QuoteModalProps {
   defaultSurface?: number;
   defaultType?: string;
   simulatorData?: SimulatorData | null;
+  /** Projet reçu par un lien de partage : il s'ouvre à l'étape des meubles */
+  projetPartage?: ProjetPartage | null;
 }
 
 export const QuoteModal: React.FC<QuoteModalProps> = ({
@@ -135,6 +139,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   defaultSurface = 42,
   defaultType = 'T2',
   simulatorData = null,
+  projetPartage = null,
 }) => {
   const [surface, setSurface] = useState<number>(defaultSurface);
   const [propertyType, setPropertyType] = useState<string>(defaultType);
@@ -156,6 +161,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [etape, setEtape] = useState<1 | 2 | 3>(1);
   const [articles, setArticles] = useState<ArticleProjet[]>([]);
   const [planImporte, setPlanImporte] = useState<Piece3D[] | null>(null);
+  /** Versions partagées du projet en cours (liens créés avec « Partager ») */
+  const [versions, setVersions] = useState<VersionProjet[]>([]);
   const projetCharge = useRef(false);
 
   useEffect(() => {
@@ -166,6 +173,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       }
       const plan = window.localStorage.getItem(CLE_PLAN);
       if (plan) setPlanImporte(relirePlan(JSON.parse(plan)));
+      const vs = window.localStorage.getItem(CLE_VERSIONS);
+      if (vs) setVersions(JSON.parse(vs));
     } catch {
       // stockage indisponible : la liste vaut pour la visite en cours
     }
@@ -178,10 +187,30 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       window.localStorage.setItem(CLE_PROJET, JSON.stringify(articles));
       if (planImporte) window.localStorage.setItem(CLE_PLAN, JSON.stringify(planImporte));
       else window.localStorage.removeItem(CLE_PLAN);
+      window.localStorage.setItem(CLE_VERSIONS, JSON.stringify(versions));
     } catch {
       // ignore
     }
-  }, [articles, planImporte]);
+  }, [articles, planImporte, versions]);
+
+  // projet ouvert depuis un lien de partage : il remplace le projet en cours, à sa dernière version
+  useEffect(() => {
+    if (!projetPartage) return;
+    const derniere = projetPartage.versions[projetPartage.versions.length - 1];
+    setSurface(projetPartage.surface);
+    setPlanImporte(projetPartage.plan);
+    setArticles(derniere.articles);
+    setVersions(projetPartage.versions);
+    setEtape(2);
+  }, [projetPartage]);
+
+  const creerLien = async (auteur: string, note: string) => {
+    const n = (versions[versions.length - 1]?.n ?? 0) + 1;
+    const suite = [...versions, { n, auteur, date: new Date().toISOString(), note: note || undefined, articles }];
+    const lien = await lienDuProjet({ surface, plan: planImporte, versions: suite });
+    setVersions(suite);
+    return lien;
+  };
 
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -273,6 +302,21 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       return;
     }
 
+    // lien vers la simulation 3D, joint à la demande (version suivante, au nom du client)
+    let lienProjet = '';
+    if (articles.length) {
+      try {
+        const n = (versions[versions.length - 1]?.n ?? 0) + 1;
+        lienProjet = await lienDuProjet({
+          surface,
+          plan: planImporte,
+          versions: [...versions, { n, auteur: formData.prenom.trim(), date: new Date().toISOString(), note: 'Version envoyée avec la demande de devis', articles }],
+        });
+      } catch {
+        // le devis part sans le lien
+      }
+    }
+
     // 2. PAYLOAD COMPLET À ENVOYER (en POST JSON)
     const payload = {
       type_bien: currentTier.typeLabel,
@@ -287,7 +331,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       email: formData.email.trim(),
       quartier_ville: formData.ville.trim() || 'Lyon',
       connu_par: formData.connu_par || 'Non renseigné',
-      liste_meubles: (planImporte ? `PLAN ENVOYÉ PAR LE CLIENT (reproduction approximative) : ${decrirePlan(planImporte)}\n\n` : '') + formaterListe(articles, piecesPlan),
+      liste_meubles: (planImporte ? `PLAN ENVOYÉ PAR LE CLIENT (reproduction approximative) : ${decrirePlan(planImporte)}\n\n` : '') + formaterListe(articles, piecesPlan) + (lienProjet ? `\n\n🔗 SIMULATION 3D (ouvrir le lien pour voir et modifier le projet) :\n${lienProjet}` : ''),
       nombre_articles: totalArticles,
     };
 
@@ -558,7 +602,18 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                   {indicateur}
                 </div>
                 <div className="flex-1 min-h-0 min-w-0">
-                  <ComposerProjet typeLogement={currentTier.typeLabel} articles={articles} onChange={setArticles} planImporte={planImporte} onPlanImporte={setPlanImporte} />
+                  <ComposerProjet
+                    typeLogement={currentTier.typeLabel}
+                    articles={articles}
+                    onChange={setArticles}
+                    planImporte={planImporte}
+                    onPlanImporte={(p) => {
+                      setPlanImporte(p);
+                      // un autre plan, c'est un autre projet : l'historique repart de zéro
+                      setVersions([]);
+                    }}
+                    partage={{ versions, creerLien, onRestaurer: (a) => setArticles(nettoyerListe(a)) }}
+                  />
                 </div>
                 <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-stone-200/80 flex items-center justify-between gap-3 bg-white">
                   <button

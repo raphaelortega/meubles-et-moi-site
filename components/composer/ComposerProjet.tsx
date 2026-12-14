@@ -12,6 +12,7 @@ import { aUnDessin } from '@/lib/modeles3d';
 import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPlan, ajouterMinimumLegal } from '@/lib/projet';
 import { Plan3D, Vignette } from './Plan3D';
 import { ImportPlan } from './ImportPlan';
+import { PartageProjet, PartageProps } from './PartageProjet';
 import { PLANS_MAX } from '@/lib/planImporte';
 import { enTetesAcces } from '@/lib/accesPlans';
 
@@ -54,9 +55,11 @@ interface ComposerProjetProps {
   /** Plan reproduit à partir du plan envoyé par le client (sinon : plan type du logement) */
   planImporte?: Piece3D[] | null;
   onPlanImporte?: (pieces: Piece3D[] | null) => void;
+  /** Partage du projet par lien, avec ses versions */
+  partage?: PartageProps;
 }
 
-export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange, planImporte, onPlanImporte }) => {
+export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange, planImporte, onPlanImporte, partage }) => {
   const pieces = useMemo(() => planImporte ?? planLogement(typeLogement), [planImporte, typeLogement]);
   const [importOuvert, setImportOuvert] = useState(false);
   /** Plan affiché en grand, par-dessus le catalogue */
@@ -275,6 +278,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
               </button>}
             </>
           )}
+          {partage && <PartageProjet {...partage} articles={articles} />}
           </div>
         </div>
         <AnimatePresence>

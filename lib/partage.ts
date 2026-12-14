@@ -1,0 +1,123 @@
+// Partage d'un projet par lien : tout le projet (plan, meubles, positions et versions précédentes)
+// est compressé dans l'ancre de l'adresse (#projet=…). Rien n'est enregistré sur un serveur,
+// et l'ancre n'est jamais envoyée au serveur par le navigateur.
+
+import type { ArticleProjet, Piece3D } from './plan3d';
+import { relirePlan } from './planImporte';
+import { nettoyerListe } from './projet';
+import { MEUBLE_PAR_ID } from '@/data/catalogue';
+
+export interface VersionProjet {
+  /** Numéro de version (1, 2, 3…) */
+  n: number;
+  /** Prénom de la personne qui a créé le lien */
+  auteur: string;
+  /** Date de création (ISO) */
+  date: string;
+  /** Mot laissé avec cette version (facultatif) */
+  note?: string;
+  articles: ArticleProjet[];
+}
+
+export interface ProjetPartage {
+  surface: number;
+  plan: Piece3D[] | null;
+  /** Toutes les versions, de la plus ancienne à la plus récente : la dernière est celle qu'on ouvre */
+  versions: VersionProjet[];
+}
+
+const ANCRE = 'projet=';
+/** Au-delà, les plus anciennes versions sont retirées du lien (le lien resterait trop long) */
+const VERSIONS_MAX = 12;
+
+const versBase64 = (o: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < o.length; i += 0x8000) s += String.fromCharCode(...Array.from(o.subarray(i, i + 0x8000)));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const depuisBase64 = (t: string) => {
+  const s = atob(t.replace(/-/g, '+').replace(/_/g, '/'));
+  const o = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i);
+  return o;
+};
+
+async function transformer(donnees: Uint8Array, flux: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const sortie = new Blob([donnees as unknown as ArrayBuffer]).stream().pipeThrough(flux);
+  return new Uint8Array(await new Response(sortie).arrayBuffer());
+}
+
+/** Lien complet vers le projet, sur le site en cours */
+export async function lienDuProjet(projet: ProjetPartage): Promise<string> {
+  const p: ProjetPartage = { ...projet, versions: projet.versions.slice(-VERSIONS_MAX) };
+  const json = new TextEncoder().encode(JSON.stringify(p));
+  let code: string;
+  if (typeof CompressionStream !== 'undefined') code = 'd' + versBase64(await transformer(json, new CompressionStream('deflate-raw')));
+  else code = 'j' + versBase64(json);
+  return `${window.location.origin}/#${ANCRE}${code}`;
+}
+
+/** Projet contenu dans l'ancre de l'adresse, ou null */
+export async function lireProjetDeLAdresse(ancre: string): Promise<ProjetPartage | null> {
+  const i = ancre.indexOf(ANCRE);
+  if (i < 0) return null;
+  const code = decodeURIComponent(ancre.slice(i + ANCRE.length).split('&')[0]);
+  try {
+    let octets: Uint8Array = depuisBase64(code.slice(1));
+    if (code[0] === 'd') octets = await transformer(octets, new DecompressionStream('deflate-raw'));
+    else if (code[0] !== 'j') return null;
+    const brut = JSON.parse(new TextDecoder().decode(octets));
+    const versions: VersionProjet[] = (Array.isArray(brut?.versions) ? brut.versions : [])
+      .filter((v: unknown) => v && typeof v === 'object')
+      .map((v: Record<string, unknown>, k: number) => ({
+        n: typeof v.n === 'number' ? v.n : k + 1,
+        auteur: typeof v.auteur === 'string' ? v.auteur.slice(0, 40) : '',
+        date: typeof v.date === 'string' ? v.date : '',
+        note: typeof v.note === 'string' ? v.note.slice(0, 300) : undefined,
+        articles: nettoyerListe(v.articles),
+      }));
+    if (!versions.length) return null;
+    return {
+      surface: typeof brut.surface === 'number' && brut.surface > 5 && brut.surface < 1000 ? brut.surface : 42,
+      plan: brut.plan ? relirePlan(brut.plan) : null,
+      versions,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Comparaison de deux versions
+// ---------------------------------------------------------------------------
+
+const nomDe = (a: ArticleProjet) => MEUBLE_PAR_ID[a.meubleId]?.nom ?? a.meubleId;
+const memesPoses = (a: ArticleProjet, b: ArticleProjet) => JSON.stringify(a.poses ?? []) === JSON.stringify(b.poses ?? []);
+
+/** Différences entre deux listes de meubles, en phrases courtes (de « avant » vers « apres ») */
+export function comparerVersions(avant: ArticleProjet[], apres: ArticleProjet[]): { ajouts: string[]; retraits: string[]; changements: string[] } {
+  const ajouts: string[] = [];
+  const retraits: string[] = [];
+  const changements: string[] = [];
+  const parUid = new Map(avant.map((a) => [a.uid, a]));
+  const vus = new Set<string>();
+  for (const b of apres) {
+    const a = parUid.get(b.uid);
+    if (!a) {
+      ajouts.push(`${nomDe(b)}${b.quantite > 1 ? ` × ${b.quantite}` : ''}`);
+      continue;
+    }
+    vus.add(a.uid);
+    const detail: string[] = [];
+    if (a.quantite !== b.quantite) detail.push(`quantité ${a.quantite} → ${b.quantite}`);
+    for (const cle of Array.from(new Set([...Object.keys(a.options), ...Object.keys(b.options)]))) {
+      if (a.options[cle] !== b.options[cle]) detail.push(`${a.options[cle] ?? '—'} → ${b.options[cle] ?? '—'}`);
+    }
+    if (a.piece !== b.piece) detail.push('changé de pièce');
+    else if (!memesPoses(a, b)) detail.push('déplacé');
+    if ((a.precisions ?? '') !== (b.precisions ?? '')) detail.push('précisions modifiées');
+    if (detail.length) changements.push(`${nomDe(b)} : ${detail.join(', ')}`);
+  }
+  for (const a of avant) if (!vus.has(a.uid)) retraits.push(`${nomDe(a)}${a.quantite > 1 ? ` × ${a.quantite}` : ''}`);
+  return { ajouts, retraits, changements };
+}
