@@ -13,6 +13,7 @@ import {
   Sofa,
   Phone,
   PhoneCall,
+  Monitor,
 } from 'lucide-react';
 import { submitLead } from '@/lib/supabase';
 import { getAttributionSummary } from '@/lib/attribution';
@@ -639,7 +640,8 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                 </div>
               </>
             ) : (
-              <div className="overflow-y-auto px-5 py-6 sm:p-8 space-y-5">
+              <>
+              <div className="min-h-0 overflow-y-auto px-5 py-6 sm:p-8 space-y-5">
                 <div className="pr-10">{indicateur}</div>
                 {/* En-tête */}
                 <div>
@@ -814,7 +816,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                       <button
                         type="button"
                         onClick={() => setEtape(2)}
-                        className="w-full py-3.5 sm:py-4 px-6 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-glow-terracotta transition-colors cursor-pointer"
+                        className="hidden sm:flex w-full py-3.5 sm:py-4 px-6 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white font-display font-bold text-xs uppercase tracking-wider items-center justify-center gap-2 shadow-glow-terracotta transition-colors cursor-pointer"
                       >
                         <Sofa className="w-4 h-4" />
                         <span>Choisir mes meubles</span>
@@ -1023,6 +1025,25 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                   </form>
                 )}
               </div>
+              {etape === 1 && (
+                /* Sur téléphone : le bouton principal reste visible en bas de la fenêtre, sans avoir à descendre */
+                <div className="sm:hidden shrink-0 px-4 pt-2.5 pb-[max(10px,env(safe-area-inset-bottom))] border-t border-stone-200/80 bg-white space-y-2">
+                  <p className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-stone-200/80 text-[11px] leading-snug text-[#063B39]/75">
+                    <Monitor className="w-3.5 h-3.5 shrink-0 text-[#063B39]/60" aria-hidden="true" />
+                    <span>Pour une meilleure expérience, nous vous conseillons d’utiliser un ordinateur.</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setEtape(2)}
+                    className="w-full py-3.5 px-6 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-glow-terracotta transition-colors cursor-pointer"
+                  >
+                    <Sofa className="w-4 h-4" />
+                    <span>Choisir mes meubles</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+              </>
             )}
           </motion.div>
         </div>
