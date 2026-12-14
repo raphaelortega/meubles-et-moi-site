@@ -62,16 +62,27 @@ export const getTrancheLogement = (m2: number): TrancheLogement => {
   return TRANCHES_LOGEMENT[7];
 };
 
+// Type de bien et surface sont indépendants : un T2 peut faire 15 m² comme 100 m²
 const PROPERTY_OPTIONS = [
-  { label: 'Studio (15–20 m²)', value: 'Studio', defaultM2: 18 },
-  { label: 'Studio / T1 (20–30 m²)', value: 'Studio / T1', defaultM2: 25 },
-  { label: 'T1 bis / petit T2 (30–40 m²)', value: 'T1 bis / petit T2', defaultM2: 35 },
-  { label: 'T2 (40–50 m²)', value: 'T2', defaultM2: 45 },
-  { label: 'T2 bis / T3 (50–65 m²)', value: 'T2 bis / T3', defaultM2: 58 },
-  { label: 'T3 / T3 bis (65–80 m²)', value: 'T3 / T3 bis', defaultM2: 72 },
-  { label: 'T4 (80–100 m²)', value: 'T4', defaultM2: 90 },
-  { label: 'T4 bis / T5 (100–120 m²)', value: 'T4 bis / T5', defaultM2: 110 },
+  { label: 'Studio', value: 'Studio' },
+  { label: 'T1', value: 'T1' },
+  { label: 'T2', value: 'T2' },
+  { label: 'T3', value: 'T3' },
+  { label: 'T4', value: 'T4' },
+  { label: 'T5 et plus', value: 'T5' },
 ];
+
+/** Type de bien relu (brouillon, lien de partage, anciens libellés « T2 bis / T3 »…), sinon déduit de la surface */
+export const normaliserType = (type: unknown, surface: number): string => {
+  if (typeof type === 'string') {
+    if (PROPERTY_OPTIONS.some((o) => o.value === type)) return type;
+    const anciens: Record<string, string> = {
+      'Studio / T1': 'T1', 'T1 bis / petit T2': 'T2', 'T2 bis / T3': 'T3', 'T3 / T3 bis': 'T3', 'T4 bis / T5': 'T5',
+    };
+    if (anciens[type]) return anciens[type];
+  }
+  return normaliserType(getTrancheLogement(surface).typeLabel, 0);
+};
 
 const AMBIANCE_SUGGESTIONS = [
   'Vintage chaleureux & bois chiné',
@@ -108,24 +119,13 @@ export interface SimulatorData {
   prenom?: string;
 }
 
-export const mapSimulatorType = (type?: string, surface?: number): string => {
+export const mapSimulatorType = (type?: string): string => {
   if (!type) return 'T2';
   const t = type.trim().toUpperCase();
   if (t === 'STUDIO') return 'Studio';
-  if (t === 'T1') {
-    if (surface && surface < 20) return 'Studio';
-    return 'Studio / T1';
-  }
-  if (t === 'T2') {
-    if (surface && surface > 50) return 'T2 bis / T3';
-    return 'T2';
-  }
-  if (t === 'T3') return 'T3 / T3 bis';
-  if (t === 'T4') return 'T4';
-  if (t === 'T5') return 'T4 bis / T5';
-  
-  const found = PROPERTY_OPTIONS.find((opt) => opt.value.toLowerCase().includes(type.toLowerCase()));
-  return found ? found.value : 'T2';
+  if (['T1', 'T2', 'T3', 'T4'].includes(t)) return t;
+  if (t === 'T5' || t === 'T6') return 'T5';
+  return 'T2';
 };
 
 interface QuoteModalProps {
@@ -172,6 +172,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const [projetCharge, setProjetCharge] = useState(false);
   /** Surface relue dans le brouillon : la surface par défaut ne doit pas la remplacer */
   const surfaceBrouillon = useRef<number | null>(null);
+  const typeBrouillon = useRef<string | null>(null);
 
   useEffect(() => {
     try {
@@ -197,6 +198,9 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
             equipmentsDetails: typeof b.equipmentsDetails === 'string' ? b.equipmentsDetails.slice(0, 2000) : '',
           }));
         }
+        const typeLu = normaliserType(b.type, typeof b.surface === 'number' ? b.surface : defaultSurface);
+        typeBrouillon.current = typeLu;
+        setPropertyType(typeLu);
         if (b.etape === 2 || b.etape === 3) setEtape(b.etape);
       }
     } catch {
@@ -216,6 +220,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         CLE_BROUILLON,
         JSON.stringify({
           surface,
+          type: propertyType,
           ambiance: ambianceDescription,
           hasEquipments: formData.hasEquipments,
           equipmentsDetails: formData.equipmentsDetails,
@@ -226,7 +231,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     } catch {
       // ignore
     }
-  }, [projetCharge, articles, planImporte, versions, surface, ambianceDescription, formData.hasEquipments, formData.equipmentsDetails, etape]);
+  }, [projetCharge, articles, planImporte, versions, surface, propertyType, ambianceDescription, formData.hasEquipments, formData.equipmentsDetails, etape]);
 
   /** Efface le brouillon (meubles, plan, versions, ambiance, équipements) et repart de l'étape 1 */
   const recommencer = () => {
@@ -244,6 +249,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     if (!projetPartage) return;
     const derniere = projetPartage.versions[projetPartage.versions.length - 1];
     setSurface(projetPartage.surface);
+    setPropertyType(normaliserType(projetPartage.type, projetPartage.surface));
     setPlanImporte(projetPartage.plan);
     setArticles(derniere.articles);
     setVersions(projetPartage.versions);
@@ -253,7 +259,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
   const creerLien = async (auteur: string, note: string) => {
     const n = (versions[versions.length - 1]?.n ?? 0) + 1;
     const suite = [...versions, { n, auteur, date: new Date().toISOString(), note: note || undefined, articles }];
-    const code = await codeDuProjet({ surface, type: getTrancheLogement(surface).typeLabel, plan: planImporte, versions: suite });
+    const code = await codeDuProjet({ surface, type: propertyType, plan: planImporte, versions: suite });
     const { lien } = await lienFicheOuProjet(code);
     setVersions(suite);
     return lien;
@@ -278,22 +284,16 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     }
   }, [success]);
 
-  const currentTier = getTrancheLogement(surface);
-  const piecesPlan = React.useMemo(() => planImporte ?? planLogement(currentTier.typeLabel), [planImporte, currentTier.typeLabel]);
+  const piecesPlan = React.useMemo(() => planImporte ?? planLogement(propertyType), [planImporte, propertyType]);
   const totalArticles = nombreArticles(articles);
 
   useEffect(() => {
     if (simulatorData) {
       if (simulatorData.surface && !isNaN(Number(simulatorData.surface))) {
         setSurface(Number(simulatorData.surface));
-      } else if (simulatorData.type) {
-        const mapped = mapSimulatorType(simulatorData.type);
-        const opt = PROPERTY_OPTIONS.find((o) => o.value === mapped);
-        if (opt) setSurface(opt.defaultM2);
       }
-
       if (simulatorData.type) {
-        setPropertyType(mapSimulatorType(simulatorData.type, simulatorData.surface));
+        setPropertyType(mapSimulatorType(simulatorData.type));
       }
 
       setFormData((prev) => ({
@@ -303,7 +303,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
       }));
     } else {
       if (defaultSurface && surfaceBrouillon.current === null) setSurface(defaultSurface);
-      if (defaultType) setPropertyType(defaultType);
+      if (defaultType && typeBrouillon.current === null) setPropertyType(normaliserType(defaultType, defaultSurface));
     }
   }, [simulatorData, defaultSurface, defaultType]);
 
@@ -322,13 +322,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     };
   }, [isOpen, onClose]);
 
-  const handleSelectPropertyType = (typeVal: string) => {
-    setPropertyType(typeVal);
-    const matched = PROPERTY_OPTIONS.find((opt) => opt.value === typeVal);
-    if (matched) {
-      setSurface(matched.defaultM2);
-    }
-  };
+  const handleSelectPropertyType = (typeVal: string) => setPropertyType(typeVal);
 
   const handleAddAmbianceTag = (tag: string) => {
     setAmbianceDescription((prev) => {
@@ -358,7 +352,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         const n = (versions[versions.length - 1]?.n ?? 0) + 1;
         const code = await codeDuProjet({
           surface,
-          type: currentTier.typeLabel,
+          type: propertyType,
           plan: planImporte,
           versions: [...versions, { n, auteur: formData.prenom.trim(), date: new Date().toISOString(), note: 'Version envoyée avec la demande de devis', articles }],
         });
@@ -372,7 +366,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 
     // 2. PAYLOAD COMPLET À ENVOYER (en POST JSON)
     const payload = {
-      type_bien: currentTier.typeLabel,
+      type_bien: propertyType,
       surface_m2: `${surface} m²`,
       equipement_existant_coche: formData.hasEquipments ? 'oui' : 'non',
       equipement_existant_detail: formData.hasEquipments
@@ -536,7 +530,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
             email: payload.email,
             telephone: payload.telephone,
             ville: payload.quartier_ville,
-            type_bien: `${payload.type_bien} (${currentTier.surfaceRange})`,
+            type_bien: `${payload.type_bien} (${surface} m²)`,
             surface_m2: surface,
             date_souhaitee: formData.date_souhaitee,
             pack_selectionne: `${payload.type_bien} (${surface} m²)`,
@@ -655,7 +649,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                       Composez votre projet, meuble par meuble
                     </h2>
                     <p className="text-[11px] sm:text-xs text-[#063B39]/65 mt-0.5">
-                      {currentTier.typeLabel} • {surface} m². Plus votre liste est précise, plus notre sélection vous ressemblera.
+                      {propertyType} • {surface} m². Plus votre liste est précise, plus notre sélection vous ressemblera.
                     </p>
                     <p className="text-[10px] sm:text-[11px] text-emerald-700 mt-0.5 flex items-center gap-1">
                       <Save className="w-3 h-3" aria-hidden="true" />
@@ -666,7 +660,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                 </div>
                 <div className="flex-1 min-h-0 min-w-0">
                   <ComposerProjet
-                    typeLogement={currentTier.typeLabel}
+                    typeLogement={propertyType}
                     articles={articles}
                     onChange={setArticles}
                     planImporte={planImporte}
@@ -736,7 +730,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                         Informations de votre lien importées
                       </p>
                       <p className="text-emerald-800/90 mt-0.5 leading-relaxed">
-                        Logement : <span className="font-semibold">{simulatorData.type || currentTier.typeLabel} ({surface} m²)</span>
+                        Logement : <span className="font-semibold">{simulatorData.type || propertyType} ({surface} m²)</span>
                         {simulatorData.cp && <span> • Secteur : <span className="font-semibold">{simulatorData.cp}</span></span>}
                         {(simulatorData.loyerNu || simulatorData.loyerMeuble) && (
                           <span>
@@ -786,10 +780,10 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
                       <div>
                         <label className="block text-xs font-bold text-[#063B39] mb-1.5">
-                          Type de bien indicatif
+                          Type de bien
                         </label>
                         <select
-                          value={currentTier.typeLabel}
+                          value={propertyType}
                           onChange={(e) => handleSelectPropertyType(e.target.value)}
                           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-[#063B39] focus:border-[#C55D45] outline-none transition-colors"
                         >
@@ -813,7 +807,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                         <input
                           type="range"
                           min={15}
-                          max={120}
+                          max={200}
                           step={1}
                           value={surface}
                           onChange={(e) => setSurface(Number(e.target.value))}
@@ -967,7 +961,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                     <div className="p-4 rounded-2xl bg-[#FAF8F5] border border-stone-200/80 flex items-start justify-between gap-3">
                       <div className="text-xs text-[#063B39]">
                         <p className="font-bold">
-                          Votre projet : {currentTier.typeLabel} • {surface} m²
+                          Votre projet : {propertyType} • {surface} m²
                         </p>
                         <p className="text-[#063B39]/65 mt-0.5">
                           {totalArticles > 0
