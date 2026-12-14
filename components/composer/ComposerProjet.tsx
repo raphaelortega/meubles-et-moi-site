@@ -246,6 +246,27 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
     signaler([nouveau.uid], `${m.nom} ajouté`);
   };
 
+  /** Envoie l'exemplaire k d'un article dans une autre pièce, en le regroupant avec le même meuble s'il y est déjà */
+  const versPiece = (liste: ArticleProjet[], uid: string, k: number, piece: string, pose: PoseManuelle | null): ArticleProjet[] => {
+    const depart = liste.find((a) => a.uid === uid);
+    if (!depart) return liste;
+    const out: ArticleProjet[] = [];
+    for (const a of liste) {
+      if (a.uid !== uid) out.push(a);
+      else if (a.quantite > 1) out.push({ ...a, quantite: a.quantite - 1, poses: a.poses ? Array.from({ length: a.quantite }, (_, j) => a.poses?.[j] ?? null).filter((_, j) => j !== k) : undefined });
+    }
+    const memes = (a: ArticleProjet) => a.meubleId === depart.meubleId && a.piece === piece && a.precisions === depart.precisions && JSON.stringify(a.options) === JSON.stringify(depart.options);
+    const i = out.findIndex(memes);
+    if (i >= 0) {
+      const c = out[i];
+      const poses = [...Array.from({ length: c.quantite }, (_, j) => c.poses?.[j] ?? null), pose];
+      out[i] = { ...c, quantite: c.quantite + 1, poses: poses.some(Boolean) ? poses : undefined };
+    } else {
+      out.push({ ...depart, uid: depart.quantite > 1 ? nouvelUid() : depart.uid, quantite: 1, piece, poses: pose ? [pose] : undefined });
+    }
+    return out;
+  };
+
   const deplacer = (m: MeubleScene, piece: string, pose: PoseManuelle, meubles: MeubleScene[]) => {
     const figees = figer(meubles);
     // les chaises autour de la table la suivent : elles se replacent autour de sa nouvelle position
@@ -257,16 +278,36 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         if (poses) poses[c.k] = null;
       }
     }
+    if (piece !== m.piece) {
+      // changement de pièce : cet exemplaire quitte son article et rejoint la nouvelle pièce
+      const depart = articles.find((a) => a.uid === m.uid);
+      if (!depart) return;
+      let liste: ArticleProjet[] = articles.map((a) => {
+        // la table change de pièce : ses chaises la suivent
+        if (chaiseDeLaTable && a.meubleId === chaiseDeLaTable && a.piece === m.piece) return { ...a, piece, poses: undefined };
+        const poses = figees.get(a.uid);
+        return poses ? { ...a, poses } : a;
+      });
+      liste = versPiece(liste, m.uid, m.k, piece, pose);
+      // le lit emporte son matelas et son sommier
+      if (m.meubleId === 'lit') {
+        for (const id of ['matelas', 'sommier']) {
+          const acc = liste.find((a) => a.meubleId === id && a.piece === m.piece);
+          if (acc) liste = versPiece(liste, acc.uid, acc.quantite - 1, piece, null);
+        }
+      }
+      onChange(liste);
+      const nom = pieces.find((p) => p.id === piece)?.nom;
+      if (nom) signaler([], `${MEUBLE_PAR_ID[depart.meubleId]?.nom ?? 'Meuble'} → ${nom}`);
+      return;
+    }
     onChange(
       articles.map((a) => {
         if (a.uid === m.uid) {
-          if (a.piece !== piece) return { ...a, piece, poses: [pose] };
           const poses = figees.get(a.uid) ?? Array.from({ length: a.quantite }, (_, k) => a.poses?.[k] ?? null);
           poses[m.k] = pose;
           return { ...a, poses };
         }
-        // la table change de pièce : ses chaises la suivent
-        if (chaiseDeLaTable && piece !== m.piece && a.meubleId === chaiseDeLaTable && a.piece === m.piece) return { ...a, piece, poses: undefined };
         const poses = figees.get(a.uid);
         return poses ? { ...a, poses } : a;
       }),

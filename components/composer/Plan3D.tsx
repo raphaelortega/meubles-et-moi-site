@@ -68,8 +68,6 @@ interface Glisse {
   piece: Piece3D;
   pose: PoseManuelle;
   libre: boolean;
-  /** Centres possibles (en coordonnées du logement), pour montrer où le meuble peut aller */
-  cases: [number, number, number, number][];
 }
 
 interface Plan3DProps {
@@ -114,7 +112,7 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
     const uids = new Set(scene.prims.map((p) => base(p.uid)).filter(Boolean));
     return { nbDessines: uids.size, deplacables: new Set(scene.meubles.map((m) => m.cle)) };
   }, [scene]);
-  // sols d'abord (les cases du déplacement se posent dessus), puis les volumes, toujours par-dessus les sols
+  // sols d'abord (l'emprise du meuble déplacé se pose dessus), puis les volumes, toujours par-dessus les sols
   const { listeSol, listeVolumes } = useMemo(() => {
     const { sol, volumes } = trierEnCouches(scene.prims, v3);
     return { listeSol: formes(sol, v3), listeVolumes: formes(volumes, v3) };
@@ -216,29 +214,6 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
     return [pt.x, pt.y];
   };
 
-  /** Un meuble d'un article en plusieurs exemplaires reste dans sa pièce ; un meuble seul peut changer de pièce */
-  const peutChangerDePiece = (m: MeubleScene) => (articles.find((a) => a.uid === m.uid)?.quantite ?? 1) === 1;
-
-  /** Cases du sol libres (pavage de 25 cm jusqu'aux murs) dans les pièces où le meuble peut aller */
-  const casesLibres = (m: MeubleScene): [number, number, number, number][] => {
-    const pas = 0.25;
-    const out: [number, number, number, number][] = [];
-    const cibles = peutChangerDePiece(m) ? pieces : pieces.filter((p) => p.id === m.piece);
-    for (const p of cibles) {
-      const obs = (scene.obstacles[p.id] ?? []).filter((o) => o.cle !== m.cle);
-      const x0 = MARGE_MUR, y0 = MARGE_MUR, x1 = p.w - MARGE_MUR, y1 = p.d - MARGE_MUR;
-      for (let y = y0; y < y1 - 0.02; y += pas) {
-        for (let x = x0; x < x1 - 0.02; x += pas) {
-          const cw = Math.min(pas, x1 - x);
-          const cd = Math.min(pas, y1 - y);
-          const prise = obs.some((o) => x < o.x1 - 0.01 && x + cw > o.x0 + 0.01 && y < o.y1 - 0.01 && y + cd > o.y0 + 0.01);
-          if (!prise) out.push([p.x + x, p.y + y, cw, cd]);
-        }
-      }
-    }
-    return out;
-  };
-
   const enregistrer = (m: MeubleScene, p: Piece3D, pose: PoseManuelle, voulu: boolean) => {
     const obs = scene.obstacles[p.id] ?? [];
     if (voulu) {
@@ -334,7 +309,8 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
     const ax = origine.x + m.x + (sx - d.solX);
     const ay = origine.y + m.y + (sy - d.solY);
     let p = glisse?.piece ?? origine;
-    if (peutChangerDePiece(m)) {
+    {
+      // tous les meubles peuvent changer de pièce
       const cx = ax + fw / 2;
       const cy = ay + fd / 2;
       p = pieces.find((q) => cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.d) ?? p;
@@ -350,7 +326,7 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
     if (p.d - MARGE - (y + fd) < 0.15) y = Math.max(MARGE, p.d - MARGE - fd);
     const pose: PoseManuelle = { rot: m.rot, x, y };
     const libre = poseLibre(p, scene.obstacles[p.id] ?? [], m.cle, { ...m }, pose);
-    setGlisse((g) => ({ m, piece: p, pose, libre, cases: g?.m.cle === m.cle ? g.cases : casesLibres(m) }));
+    setGlisse({ m, piece: p, pose, libre });
   };
 
   const finPointeur = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -516,7 +492,7 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
     const pose = poseDeDepot(m, ici.p, ici.sx, ici.sy);
     if (glisse && glisse.piece.id === ici.p.id && glisse.m.cle === m.cle && glisse.pose.x === pose.x && glisse.pose.y === pose.y) return;
     const libre = poseLibre(ici.p, scene.obstacles[ici.p.id] ?? [], m.cle, { ...m }, pose);
-    setGlisse((g) => ({ m, piece: ici.p, pose, libre, cases: g?.m.cle === m.cle ? g.cases : casesLibres(m) }));
+    setGlisse({ m, piece: ici.p, pose, libre });
   };
   const finDepot = () => {
     setSurvolDepot(false);
@@ -601,17 +577,14 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
           @media (prefers-reduced-motion: reduce) { .mm-pop { animation: none; } }
         `}</style>
         <Formes liste={listeSol} recents={recents} surbrillance={surbrillance} selection={selection} estompe={glisse?.m.cle ?? null} deplacables={deplacables} interactif={interactif} />
-        {glisse && (
+        {glisse && !glisse.libre && (
           <g pointerEvents="none">
-            {/* cases de sol libres, jusqu'aux murs : posées sur le sol, sous les meubles */}
-            {glisse.cases.map(([x, y, cw, cd], k) => (
-              <polygon key={k} points={losange(v3, x + 0.02, y + 0.02, cw - 0.04, cd - 0.04)} fill="#2E8B57" opacity={0.26} />
-            ))}
+            {/* pas la place : l'emprise du meuble passe en rouge */}
             <polygon
               points={losange(v3, glisse.piece.x + glisse.pose.x, glisse.piece.y + glisse.pose.y, emprise(glisse.m, glisse.pose.rot).fw, emprise(glisse.m, glisse.pose.rot).fd)}
-              fill={glisse.libre ? '#2E8B57' : '#C0392B'}
-              opacity={0.4}
-              stroke={glisse.libre ? '#2E8B57' : '#C0392B'}
+              fill="#C0392B"
+              opacity={0.35}
+              stroke="#C0392B"
               strokeWidth={1.2}
             />
           </g>
