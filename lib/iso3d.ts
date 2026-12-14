@@ -103,9 +103,9 @@ export function poser(prims: Prim[], W: number, D: number, rot: Rotation, ox: nu
 // Ordre de dessin (algorithme du peintre avec tri topologique)
 // ---------------------------------------------------------------------------
 
-interface Boite { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }
+export interface Boite { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }
 
-function boite(p: Prim): Boite {
+export function boite(p: Prim): Boite {
   if (p.k === 'box') return { x0: p.x, x1: p.x + p.w, y0: p.y, y1: p.y + p.d, z0: p.z, z1: p.z + p.h };
   if (p.k === 'cyl') return { x0: p.x - p.r, x1: p.x + p.r, y0: p.y - p.r, y1: p.y + p.r, z0: p.z, z1: p.z + p.h };
   return { x0: p.x - p.r, x1: p.x + p.r, y0: p.y - p.r, y1: p.y + p.r, z0: p.z - p.r, z1: p.z + p.r };
@@ -160,17 +160,37 @@ function chevauche(a: Ecran, b: Ecran): boolean {
 
 const EPS = 0.001;
 // Objet plat posé au sol (tapis) : toujours dessiné sous les meubles
-const plat = (b: Boite) => b.z1 - b.z0 <= 0.025 && b.z0 >= -0.001 && b.z0 <= 0.02;
+const plat = (b: Boite) => b.z1 <= 0.013 && b.z0 >= -0.001;
 
-/** a est-il derrière b ? (séparés le long d'un axe, a du côté opposé à l'observateur) */
-function derriere(a: Boite, b: Boite, c: number, s: number): boolean {
-  if (plat(a) && !plat(b) && b.z0 >= -0.001) return true;
-  // vu d'en haut, ce qui est entièrement au-dessus est toujours devant : la hauteur l'emporte
-  if (a.z1 <= b.z0 + EPS) return true;
-  if (b.z1 <= a.z0 + EPS) return false;
-  const enX = c >= 0 ? a.x1 <= b.x0 + EPS : a.x0 >= b.x1 - EPS;
-  const enY = s >= 0 ? a.y1 <= b.y0 + EPS : a.y0 >= b.y1 - EPS;
-  return enX || enY || a.z1 <= b.z0 + EPS;
+/**
+ * Position de a par rapport à b, vu depuis la direction (c, s) : −1 si a est derrière, 1 si a est devant.
+ * Volumes séparés : le plan qui les sépare donne la réponse exacte.
+ * Volumes qui s'interpénètrent un peu (pied dans une assise, meuble contre une cloison) :
+ * on prend l'axe où ils se recouvrent le moins, comme s'ils étaient séparés le long de cet axe.
+ */
+function position(a: Boite, b: Boite, c: number, s: number): number {
+  const pa = plat(a), pb = plat(b);
+  if (pa && !pb && b.z0 >= -0.001) return -1;
+  if (pb && !pa && a.z0 >= -0.001) return 1;
+  // vu d'en haut, ce qui est entièrement au-dessus est toujours devant
+  if (a.z1 <= b.z0 + EPS) return -1;
+  if (b.z1 <= a.z0 + EPS) return 1;
+  if (a.x1 <= b.x0 + EPS) return c >= 0 ? -1 : 1;
+  if (b.x1 <= a.x0 + EPS) return c >= 0 ? 1 : -1;
+  if (a.y1 <= b.y0 + EPS) return s >= 0 ? -1 : 1;
+  if (b.y1 <= a.y0 + EPS) return s >= 0 ? 1 : -1;
+  // interpénétration (réponse « faible », ±0,5) : axe du plus petit recouvrement, relatif à la taille du plus petit des deux
+  const axe = (a0: number, a1: number, b0: number, b1: number) => (Math.min(a1, b1) - Math.max(a0, b0)) / Math.max(1e-6, Math.min(a1 - a0, b1 - b0));
+  const rx = axe(a.x0, a.x1, b.x0, b.x1);
+  const ry = axe(a.y0, a.y1, b.y0, b.y1);
+  const rz = axe(a.z0, a.z1, b.z0, b.z1);
+  const sens = (va: number, vb: number, d: number) => (va === vb ? 0 : (va < vb) === (d >= 0) ? -0.5 : 0.5);
+  if (rz <= rx && rz <= ry) {
+    const r = sens(a.z0 + a.z1, b.z0 + b.z1, 1);
+    if (r) return r;
+  }
+  if (rx <= ry) return sens(a.x0 + a.x1, b.x0 + b.x1, c) || sens(a.y0 + a.y1, b.y0 + b.y1, s);
+  return sens(a.y0 + a.y1, b.y0 + b.y1, s) || sens(a.x0 + a.x1, b.x0 + b.x1, c);
 }
 
 export function trier(prims: Prim[], v: Vue3D = VUE_ISO): Prim[] {
@@ -179,21 +199,24 @@ export function trier(prims: Prim[], v: Vue3D = VUE_ISO): Prim[] {
   const b = prims.map(boite);
   const e = b.map((q) => ecran(q, v));
   const prof = b.map((q) => Math.SQRT2 * (((q.x0 + q.x1) / 2) * c + ((q.y0 + q.y1) / 2) * s) + (q.z0 + q.z1) / 4);
-  const suivants: number[][] = Array.from({ length: n }, () => []);
-  const entrants = new Array<number>(n).fill(0);
+  // arêtes « fortes » (volumes séparés : ordre certain) et « faibles » (volumes qui s'interpénètrent)
+  const suivants: { j: number; fort: boolean }[][] = Array.from({ length: n }, () => []);
+  const forts = new Array<number>(n).fill(0);
+  const faibles = new Array<number>(n).fill(0);
 
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       if (!chevauche(e[i], e[j])) continue;
-      const ij = derriere(b[i], b[j], c, s);
-      const ji = derriere(b[j], b[i], c, s);
+      const r = position(b[i], b[j], c, s);
+      const fort = Math.abs(r) === 1;
       let avant: number;
       let apres: number;
-      if (ij && !ji) [avant, apres] = [i, j];
-      else if (ji && !ij) [avant, apres] = [j, i];
+      if (r < 0) [avant, apres] = [i, j];
+      else if (r > 0) [avant, apres] = [j, i];
       else [avant, apres] = prof[i] <= prof[j] ? [i, j] : [j, i];
-      suivants[avant].push(apres);
-      entrants[apres]++;
+      suivants[avant].push({ j: apres, fort });
+      if (fort) forts[apres]++;
+      else faibles[apres]++;
     }
   }
 
@@ -202,18 +225,58 @@ export function trier(prims: Prim[], v: Vue3D = VUE_ISO): Prim[] {
   for (let k = 0; k < n; k++) {
     let choix = -1;
     for (let i = 0; i < n; i++) {
-      if (fait[i] || entrants[i] > 0) continue;
+      if (fait[i] || forts[i] + faibles[i] > 0) continue;
       if (choix < 0 || prof[i] < prof[choix]) choix = i;
     }
-    if (choix < 0) {
-      // cycle : on prend le plus éloigné restant
-      for (let i = 0; i < n; i++) if (!fait[i] && (choix < 0 || prof[i] < prof[choix])) choix = i;
-    }
+    // cycle : on sacrifie d'abord un ordre « faible » (interpénétration), jamais un ordre certain si possible
+    if (choix < 0) for (let i = 0; i < n; i++) if (!fait[i] && forts[i] === 0 && (choix < 0 || faibles[i] < faibles[choix] || (faibles[i] === faibles[choix] && prof[i] < prof[choix]))) choix = i;
+    if (choix < 0) for (let i = 0; i < n; i++) if (!fait[i] && (choix < 0 || forts[i] < forts[choix] || (forts[i] === forts[choix] && prof[i] < prof[choix]))) choix = i;
     fait[choix] = true;
     ordre.push(prims[choix]);
-    for (const s of suivants[choix]) entrants[s]--;
+    for (const a of suivants[choix]) {
+      if (a.fort) forts[a.j]--;
+      else faibles[a.j]--;
+    }
   }
   return ordre;
+}
+
+/** Ce qui est au niveau du sol (dalles, seuils, tapis, joints) : dessiné avant tout le reste */
+export const auSol = (p: Prim) => boite(p).z1 <= 0.013;
+
+/** Ordre de dessin en deux couches : d'abord tout ce qui est au sol, puis les volumes */
+export function trierEnCouches(prims: Prim[], v: Vue3D = VUE_ISO): { sol: Prim[]; volumes: Prim[] } {
+  return { sol: trier(prims.filter(auSol), v), volumes: trier(prims.filter((p) => !auSol(p)), v) };
+}
+
+/**
+ * Découpe des pavés pour qu'aucun n'en traverse un autre (murs qui se croisent aux angles, etc.) :
+ * le plus haut garde la partie commune. Les autres formes sont rendues telles quelles.
+ */
+export function desintersecter(prims: Prim[]): Prim[] {
+  const ordre = prims.map((p, i) => ({ p, i, z1: boite(p).z1 })).sort((a, b) => b.z1 - a.z1 || a.i - b.i);
+  const gardes: Prim[] = [];
+  for (const { p } of ordre) {
+    if (p.k !== 'box') { gardes.push(p); continue; }
+    let morceaux: Extract<Prim, { k: 'box' }>[] = [p];
+    for (const q of gardes) {
+      if (q.k !== 'box') continue;
+      const suite: typeof morceaux = [];
+      for (const m of morceaux) {
+        const recouvre = m.x < q.x + q.w - 1e-4 && q.x < m.x + m.w - 1e-4 && m.y < q.y + q.d - 1e-4 && q.y < m.y + m.d - 1e-4 && m.z < q.z + q.h - 1e-4 && q.z < m.z + m.h - 1e-4;
+        if (!recouvre) { suite.push(m); continue; }
+        // m moins q, dans le plan (x, y) : jusqu'à quatre morceaux
+        const x0 = Math.max(m.x, q.x), x1 = Math.min(m.x + m.w, q.x + q.w);
+        if (q.x > m.x + 1e-4) suite.push({ ...m, w: q.x - m.x });
+        if (q.x + q.w < m.x + m.w - 1e-4) suite.push({ ...m, x: q.x + q.w, w: m.x + m.w - (q.x + q.w) });
+        if (q.y > m.y + 1e-4) suite.push({ ...m, x: x0, w: x1 - x0, d: q.y - m.y });
+        if (q.y + q.d < m.y + m.d - 1e-4) suite.push({ ...m, x: x0, w: x1 - x0, y: q.y + q.d, d: m.y + m.d - (q.y + q.d) });
+      }
+      morceaux = suite;
+    }
+    gardes.push(...morceaux);
+  }
+  return gardes;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // Plan 3D de l'appartement : pièces selon le type de logement, puis placement automatique
 // des meubles choisis dans le configurateur (components/composer/).
 // L'aménagement est une illustration : il ne montre pas les meubles réels qui seront chinés.
-import { Prim, box, cyl, vitre, poser, Rotation, proj, Vue3D } from './iso3d';
+import { Prim, box, cyl, vitre, poser, Rotation, proj, Vue3D, desintersecter } from './iso3d';
 import { modele, Modele } from './modeles3d';
 import { MEUBLE_PAR_ID, ZoneId, teinte } from '@/data/catalogue';
 
@@ -346,7 +346,9 @@ function construireCuisine(s: Salle, instances: Instance[], x0: number, longueur
   if (plaques) s.prims.push(...poser(plaques.m.prims, plaques.m.w, plaques.m.d, 0, xs + 0.02, M + 0.06, 0.9, plaques.article.uid));
   // hotte au-dessus des plaques
   const hotte = prendre('hotte');
-  if (hotte) s.prims.push(...poser(hotte.m.prims, hotte.m.w, hotte.m.d, 0, xs, 0.005, hotte.m.z ?? 1.6, hotte.article.uid));
+  // pas de hotte devant une fenêtre : elle est signalée comme non dessinée
+  if (hotte && murExterieur && fenetres.some(([f0, f1]) => xs < f1 && xs + hotte.m.w > f0)) s.nonDessines.push(hotte.article.uid);
+  else if (hotte) s.prims.push(...poser(hotte.m.prims, hotte.m.w, hotte.m.d, 0, xs, 0.005, hotte.m.z ?? 1.6, hotte.article.uid));
   if (murExterieur) {
     for (let k = 1; k < nCases; k++) {
       const a0 = xs + k * 0.6;
@@ -493,7 +495,7 @@ function composer(s: Salle, instances: Instance[]) {
   };
 
   // cuisine et salle de bains : éléments fixes
-  if (type === 'cuisine') (s.murOuest && !s.murNord ? cuisineContreOuest(s, instances) : construireCuisine(s, instances, M, w - 2 * M, s.murNord)).forEach((i) => reste.delete(i));
+  if (type === 'cuisine') (s.murOuest && !s.murNord ? cuisineContreOuest(s, instances) : construireCuisine(s, instances, M, w - 2 * M, s.murNord, s.p.fenetres.filter((f) => f.mur === 'nord').map((f): [number, number] => [f.centre - f.largeur / 2 - 0.05, f.centre + f.largeur / 2 + 0.05]))).forEach((i) => reste.delete(i));
   if (type === 'studio') construireCuisine(s, instances, w - 3.15, 3.05, true).forEach((i) => reste.delete(i));
   if (type === 'sdb') construireSdb(s, instances).forEach((i) => reste.delete(i));
 
@@ -845,7 +847,9 @@ function calculerMurs(pieces: Piece3D[], fond: Array<'N' | 'S' | 'E' | 'O'>) {
           // prolongé de l'épaisseur du mur aux angles de la pièce, pour fermer les coins
           const a0 = Math.abs(seg.a0 - b.a0) < 0.01 ? seg.a0 - 0.12 : seg.a0;
           const a1 = Math.abs(seg.a1 - b.a1) < 0.01 ? seg.a1 + 0.12 : seg.a1;
-          for (const plein of soustraire([{ a0, a1 }], ouv)) pave(b.horiz, plein.a0, plein.a1, c0, 0.12, -0.12, (haut ? HAUTEUR_MUR : BAS) + 0.12, MUR);
+          for (const plein of soustraire([{ a0, a1 }], ouv)) pave(b.horiz, plein.a0, plein.a1, c0, 0.12, 0, haut ? HAUTEUR_MUR : BAS, MUR);
+          // socle sous le mur, à la hauteur de la dalle (dessiné avec les sols)
+          pave(b.horiz, a0, a1, c0, 0.12, -0.12, 0.12, MUR);
           for (const o of ouv) {
             if (haut) {
               // linteau au-dessus de l'ouverture, porte fermée dessinée dans le mur
@@ -956,6 +960,9 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], ph
     }
     etiquette(p);
   }
+
+  // aucun mur ni sol ne doit en traverser un autre, sinon l'ordre de dessin devient ambigu
+  prims.splice(0, prims.length, ...desintersecter(prims));
 
   for (const p of pieces) {
     const ici = articles.filter((a) => a.piece === p.id);

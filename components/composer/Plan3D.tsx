@@ -2,7 +2,7 @@
 
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCw, Pencil, X, Plus, Minus, Maximize2, RefreshCw, Expand, Shrink } from 'lucide-react';
-import { trier, formes, cadre, proj, versSol, poser, Forme, Prim, Vue3D } from '@/lib/iso3d';
+import { trierEnCouches, formes, cadre, proj, versSol, poser, Forme, Prim, Vue3D } from '@/lib/iso3d';
 import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, fondPour, centreLogement, placerEtiquette, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
 import { modele } from '@/lib/modeles3d';
 
@@ -96,7 +96,11 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     const uids = new Set(scene.prims.map((p) => base(p.uid)).filter(Boolean));
     return { nbDessines: uids.size, deplacables: new Set(scene.meubles.map((m) => m.cle)) };
   }, [scene]);
-  const liste = useMemo(() => formes(trier(scene.prims, v3), v3), [scene, v3]);
+  // sols d'abord (les cases du déplacement se posent dessus), puis les volumes, toujours par-dessus les sols
+  const { listeSol, listeVolumes } = useMemo(() => {
+    const { sol, volumes } = trierEnCouches(scene.prims, v3);
+    return { listeSol: formes(sol, v3), listeVolumes: formes(volumes, v3) };
+  }, [scene, v3]);
   // cadre commun à tous les angles de vue, pour que le logement ne change pas de taille en tournant
   const vue = useMemo(() => {
     const coins: Prim[] = pieces.map((p) => ({ k: 'box', x: p.x - 0.12, y: p.y - 0.12, z: -0.12, w: p.w + 0.24, d: p.d + 0.24, h: 2.72 + 0.9, c: '#000' }));
@@ -476,7 +480,8 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     const mod = modele(m.meubleId, m.options);
     if (!mod) return null;
     const prims: Prim[] = poser(mod.prims, mod.w, mod.d, pose.rot, p.x + pose.x, p.y + pose.y, 0);
-    return formes(trier(prims, v3), v3);
+    const { sol, volumes } = trierEnCouches(prims, v3);
+    return formes([...sol, ...volumes], v3);
   }, [glisse, v3]);
 
   const selectionne = meuble(selection);
@@ -511,18 +516,10 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
           .mm-pop { animation: mmTombe .55s cubic-bezier(.16,1,.3,1) both; }
           @media (prefers-reduced-motion: reduce) { .mm-pop { animation: none; } }
         `}</style>
-        <Formes
-          liste={liste}
-          recents={recents}
-          surbrillance={surbrillance}
-          selection={selection}
-          estompe={glisse?.m.cle ?? null}
-          deplacables={deplacables}
-          interactif={interactif}
-        />
+        <Formes liste={listeSol} recents={recents} surbrillance={surbrillance} selection={selection} estompe={glisse?.m.cle ?? null} deplacables={deplacables} interactif={interactif} />
         {glisse && (
           <g pointerEvents="none">
-            {/* cases de sol libres, jusqu'aux murs */}
+            {/* cases de sol libres, jusqu'aux murs : posées sur le sol, sous les meubles */}
             {glisse.cases.map(([x, y, cw, cd], k) => (
               <polygon key={k} points={losange(v3, x + 0.02, y + 0.02, cw - 0.04, cd - 0.04)} fill="#2E8B57" opacity={0.26} />
             ))}
@@ -533,7 +530,12 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
               stroke={glisse.libre ? '#2E8B57' : '#C0392B'}
               strokeWidth={1.2}
             />
-            {fantome && <Formes liste={fantome} />}
+          </g>
+        )}
+        <Formes liste={listeVolumes} recents={recents} surbrillance={surbrillance} selection={selection} estompe={glisse?.m.cle ?? null} deplacables={deplacables} interactif={interactif} />
+        {fantome && (
+          <g pointerEvents="none">
+            <Formes liste={fantome} />
           </g>
         )}
         {scene.etiquettes.map((brute, k) => {
@@ -635,7 +637,10 @@ export const Vignette: React.FC<{ meubleId: string; options: Record<string, stri
     if (m) {
       // les objets suspendus ou muraux sont dessinés posés, autour de l'origine
       const prims: Prim[] = m.prims;
-      rendu = { liste: formes(trier(prims)), vue: cadre(prims, 4) };
+      rendu = (() => {
+        const { sol, volumes } = trierEnCouches(prims);
+        return { liste: formes([...sol, ...volumes]), vue: cadre(prims, 4) };
+      })();
     } else rendu = null;
     if (cache.size > 400) cache.clear();
     cache.set(cle, rendu);
