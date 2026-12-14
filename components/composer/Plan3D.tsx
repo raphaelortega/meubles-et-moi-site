@@ -5,6 +5,11 @@ import { RotateCw, Pencil, Trash2, X, Plus, Minus, Maximize2, RefreshCw, Expand,
 import { trierEnCouches, formes, cadre, proj, versSol, poser, Forme, Prim, Vue3D } from '@/lib/iso3d';
 import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, fondPour, centreLogement, placerEtiquette, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
 import { modele } from '@/lib/modeles3d';
+import { MEUBLE_PAR_ID } from '@/data/catalogue';
+
+/** Meuble du catalogue en train d'être glissé vers le plan (le navigateur ne donne son contenu qu'au moment du dépôt) */
+export const glisseCatalogue: { id: string | null } = { id: null };
+const UID_DEPOT = '__depot';
 
 const base = (uid?: string) => (uid ? lireCle(uid).uid : undefined);
 
@@ -78,6 +83,8 @@ interface Plan3DProps {
   onDeplacer?: (m: MeubleScene, piece: string, pose: PoseManuelle, meubles: MeubleScene[]) => void;
   /** Supprime un exemplaire de meuble du projet */
   onSupprimer?: (m: MeubleScene) => void;
+  /** Un meuble du catalogue est déposé sur le plan (pose : null si le placement automatique s'en charge) */
+  onDeposer?: (meubleId: string, piece: string, pose: PoseManuelle | null, meubles: MeubleScene[]) => void;
   onMessage?: (texte: string) => void;
   /** Plan affiché en grand (plein cadre) */
   agrandi?: boolean;
@@ -95,7 +102,7 @@ interface VueNiveauProps extends Plan3DProps {
 }
 
 /** Vue 3D d'un niveau du logement, meublé avec les articles du projet. Les meubles posés au sol se déplacent à la main. */
-const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onSupprimer, onMessage, agrandi, onAgrandir, className, choixNiveaux, titreNiveau, compact }) => {
+const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onSupprimer, onDeposer, onMessage, agrandi, onAgrandir, className, choixNiveaux, titreNiveau, compact }) => {
   // point de vue : on fait tourner le logement en le faisant glisser (phi en degrés, 45 = vue d'origine)
   const [phi, setPhi] = useState(45);
   const centre = useMemo(() => centreLogement(pieces), [pieces]);
@@ -460,6 +467,93 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
     return () => ro.disconnect();
   }, [placerBarre]);
 
+  // --- dépôt d'un meuble glissé depuis le catalogue (ordinateur) ---
+  const essais = useRef(new Map<string, MeubleScene | null>());
+  useEffect(() => essais.current.clear(), [scene]);
+  /** Le meuble tel qu'il serait placé dans la pièce, pour connaître sa taille et son orientation */
+  const meubleEssai = (id: string, p: Piece3D): MeubleScene | null => {
+    const cleEssai = `${id}|${p.id}`;
+    if (essais.current.has(cleEssai)) return essais.current.get(cleEssai) ?? null;
+    const meu = MEUBLE_PAR_ID[id];
+    let m: MeubleScene | null = null;
+    if (meu) {
+      const essai: ArticleProjet = { uid: UID_DEPOT, meubleId: id, piece: p.id, options: Object.fromEntries(meu.options.map((o) => [o.id, o.defaut])), quantite: 1, precisions: '' };
+      m = construireScene(pieces, [...articles, essai], phi).meubles.find((x) => x.uid === UID_DEPOT) ?? null;
+    }
+    essais.current.set(cleEssai, m);
+    return m;
+  };
+  const pointDeDepot = (e: React.DragEvent) => {
+    const pt = versSvg(e);
+    if (!pt) return null;
+    const [sx, sy] = versSol(pt[0], pt[1], v3);
+    const p = pieces.find((q) => sx >= q.x && sx <= q.x + q.w && sy >= q.y && sy <= q.y + q.d && q.type !== 'escalier');
+    return p ? { p, sx, sy } : null;
+  };
+  const poseDeDepot = (m: MeubleScene, p: Piece3D, sx: number, sy: number): PoseManuelle => {
+    const { fw, fd } = emprise(m, m.rot);
+    const x = arrondir(sx - p.x - fw / 2);
+    const y = arrondir(sy - p.y - fd / 2);
+    return {
+      rot: m.rot,
+      x: Math.min(Math.max(x, MARGE), Math.max(MARGE, p.w - fw - MARGE)),
+      y: Math.min(Math.max(y, MARGE), Math.max(MARGE, p.d - fd - MARGE)),
+    };
+  };
+  const [survolDepot, setSurvolDepot] = useState(false);
+  const onDragOver = (e: React.DragEvent) => {
+    const id = glisseCatalogue.id;
+    if (!onDeposer || !id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    setSurvolDepot(true);
+    const ici = pointDeDepot(e);
+    const m = ici ? meubleEssai(id, ici.p) : null;
+    if (!ici || !m) {
+      if (glisse) setGlisse(null);
+      return;
+    }
+    const pose = poseDeDepot(m, ici.p, ici.sx, ici.sy);
+    if (glisse && glisse.piece.id === ici.p.id && glisse.m.cle === m.cle && glisse.pose.x === pose.x && glisse.pose.y === pose.y) return;
+    const libre = poseLibre(ici.p, scene.obstacles[ici.p.id] ?? [], m.cle, { ...m }, pose);
+    setGlisse((g) => ({ m, piece: ici.p, pose, libre, cases: g?.m.cle === m.cle ? g.cases : casesLibres(m) }));
+  };
+  const finDepot = () => {
+    setSurvolDepot(false);
+    setGlisse(null);
+  };
+  const onDragLeave = (e: React.DragEvent) => {
+    const vers = e.relatedTarget as Node | null;
+    if (vers && boiteRef.current?.contains(vers)) return;
+    finDepot();
+  };
+  const onDrop = (e: React.DragEvent) => {
+    const id = glisseCatalogue.id ?? e.dataTransfer.getData('text/plain');
+    finDepot();
+    if (!onDeposer || !id || !MEUBLE_PAR_ID[id]) return;
+    e.preventDefault();
+    glisseCatalogue.id = null;
+    const ici = pointDeDepot(e);
+    if (!ici) {
+      onMessage?.('Déposez le meuble dans une pièce');
+      return;
+    }
+    const m = meubleEssai(id, ici.p);
+    if (!m) {
+      // meuble non dessiné ou pièce pleine : il est ajouté à la pièce et placé automatiquement
+      onDeposer(id, ici.p.id, null, scene.meubles);
+      return;
+    }
+    const voulue = poseDeDepot(m, ici.p, ici.sx, ici.sy);
+    const obs = scene.obstacles[ici.p.id] ?? [];
+    const pose = poseLibre(ici.p, obs, m.cle, { ...m }, voulue) ? voulue : poseProche(ici.p, obs, m.cle, { ...m }, voulue);
+    if (!pose) {
+      onMessage?.('Pas assez de place ici');
+      return;
+    }
+    onDeposer(id, ici.p.id, pose, scene.meubles);
+  };
+
   // dessin du meuble en cours de déplacement
   const fantome = useMemo(() => {
     if (!glisse) return null;
@@ -476,9 +570,12 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
   return (
     <div
       ref={boiteRef}
-      className={`${className ?? ''} outline-none`}
+      className={`${className ?? ''} outline-none ${survolDepot ? 'ring-2 ring-inset ring-[#C55D45]/60 rounded-2xl' : ''}`}
       tabIndex={interactif ? -1 : undefined}
       onKeyDown={interactif ? onKeyDown : undefined}
+      onDragOver={onDeposer ? onDragOver : undefined}
+      onDragLeave={onDeposer ? onDragLeave : undefined}
+      onDrop={onDeposer ? onDrop : undefined}
     >
       <svg
         ref={svgRef}

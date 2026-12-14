@@ -4,13 +4,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info, Upload, RotateCcw,
-  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles, Lamp,
+  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles, Lamp, Undo2, Redo2,
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
 import { ArticleProjet, Piece3D, PoseManuelle, MeubleScene, planLogement, pieceParDefaut } from '@/lib/plan3d';
 import { aUnDessin } from '@/lib/modeles3d';
 import { optionsParDefaut, nouvelUid, nombreArticles, resumeOptions, adapterAuPlan, ajouterMinimumLegal } from '@/lib/projet';
-import { Plan3D, Vignette } from './Plan3D';
+import { Plan3D, Vignette, glisseCatalogue } from './Plan3D';
 import { ImportPlan } from './ImportPlan';
 import { PartageProjet, PartageProps } from './PartageProjet';
 import { PLANS_MAX } from '@/lib/planImporte';
@@ -59,8 +59,65 @@ interface ComposerProjetProps {
   partage?: PartageProps;
 }
 
-export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange, planImporte, onPlanImporte, partage }) => {
+export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, articles, onChange: changerBrut, planImporte, onPlanImporte, partage }) => {
   const pieces = useMemo(() => planImporte ?? planLogement(typeLogement), [planImporte, typeLogement]);
+
+  // Historique des modifications : Ctrl+Z (⌘Z sur Mac) annule, Ctrl+Maj+Z ou Ctrl+Y rétablit
+  const passe = useRef<ArticleProjet[][]>([]);
+  const futur = useRef<ArticleProjet[][]>([]);
+  const [, setVersionHisto] = useState(0);
+  const courant = useRef(articles);
+  courant.current = articles;
+  const onChange = (suivants: ArticleProjet[]) => {
+    passe.current = [...passe.current.slice(-49), articles];
+    futur.current = [];
+    setVersionHisto((v) => v + 1);
+    changerBrut(suivants);
+  };
+  const annuler = () => {
+    const precedent = passe.current[passe.current.length - 1];
+    if (!precedent) return;
+    passe.current = passe.current.slice(0, -1);
+    futur.current = [...futur.current, courant.current];
+    setVersionHisto((v) => v + 1);
+    changerBrut(precedent);
+    signaler([], 'Modification annulée');
+  };
+  const retablir = () => {
+    const suivant = futur.current[futur.current.length - 1];
+    if (!suivant) return;
+    futur.current = futur.current.slice(0, -1);
+    passe.current = [...passe.current, courant.current];
+    setVersionHisto((v) => v + 1);
+    changerBrut(suivant);
+    signaler([], 'Modification rétablie');
+  };
+  // un autre plan (import, type de logement) repart d'un historique vide
+  useEffect(() => {
+    passe.current = [];
+    futur.current = [];
+    setVersionHisto((v) => v + 1);
+  }, [pieces]);
+  const raccourcis = useRef({ annuler, retablir });
+  raccourcis.current = { annuler, retablir };
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const cible = e.target as HTMLElement | null;
+      // dans un champ de texte, Ctrl+Z garde son comportement normal
+      if (cible && (cible.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(cible.tagName))) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        raccourcis.current.annuler();
+      } else if ((k === 'z' && e.shiftKey) || k === 'y') {
+        e.preventDefault();
+        raccourcis.current.retablir();
+      }
+    };
+    window.addEventListener('keydown', touche);
+    return () => window.removeEventListener('keydown', touche);
+  }, []);
   const [importOuvert, setImportOuvert] = useState(false);
   /** Plan affiché en grand, par-dessus le catalogue */
   const [agrandi, setAgrandi] = useState(false);
@@ -100,8 +157,8 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   // un changement de type de logement replace les meubles dans les pièces qui existent
   useEffect(() => {
     const adaptes = adapterAuPlan(articles, pieces);
-    if (adaptes !== articles) onChange(adaptes);
-  }, [pieces, articles, onChange]);
+    if (adaptes !== articles) changerBrut(adaptes);
+  }, [pieces, articles, changerBrut]);
 
   const signaler = (uids: string[], texte?: string) => {
     setRecents(uids);
@@ -167,7 +224,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
    * Déplacement à la main. Au premier déplacement, toute la disposition affichée est figée,
    * pour que les autres meubles ne bougent pas ; les meubles ajoutés ensuite se placent autour.
    */
-  const deplacer = (m: MeubleScene, piece: string, pose: PoseManuelle, meubles: MeubleScene[]) => {
+  const figer = (meubles: MeubleScene[]) => {
     const figees = new Map<string, (PoseManuelle | null)[]>();
     for (const x of meubles) {
       const a = articles.find((k) => k.uid === x.uid);
@@ -176,6 +233,21 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
       poses[x.k] = { x: x.x, y: x.y, rot: x.rot };
       figees.set(x.uid, poses);
     }
+    return figees;
+  };
+
+  /** Meuble glissé du catalogue sur le plan : ajouté là où il est déposé, sans déplacer les autres */
+  const deposer = (meubleId: string, piece: string, pose: PoseManuelle | null, meubles: MeubleScene[]) => {
+    const m = MEUBLE_PAR_ID[meubleId];
+    if (!m) return;
+    const figees = pose ? figer(meubles) : new Map<string, (PoseManuelle | null)[]>();
+    const nouveau: ArticleProjet = { uid: nouvelUid(), meubleId, options: optionsParDefaut(m), quantite: 1, piece, precisions: '', poses: pose ? [pose] : undefined };
+    onChange([...articles.map((a) => (figees.has(a.uid) ? { ...a, poses: figees.get(a.uid) } : a)), nouveau]);
+    signaler([nouveau.uid], `${m.nom} ajouté`);
+  };
+
+  const deplacer = (m: MeubleScene, piece: string, pose: PoseManuelle, meubles: MeubleScene[]) => {
+    const figees = figer(meubles);
     // les chaises autour de la table la suivent : elles se replacent autour de sa nouvelle position
     const chaiseDeLaTable = CHAISE_DE[m.meubleId];
     if (chaiseDeLaTable) {
@@ -247,6 +319,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           onSelect={ouvrirExistant}
           onDeplacer={deplacer}
           onSupprimer={supprimerExemplaire}
+          onDeposer={deposer}
           onMessage={(t) => signaler([], t)}
           agrandi={agrandi}
           onAgrandir={() => setAgrandi((v) => !v)}
@@ -262,6 +335,30 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
             </span>
           </div>
           <div className="flex items-center gap-1.5 pointer-events-auto">
+            {(passe.current.length > 0 || futur.current.length > 0) && (
+              <div className="flex items-center rounded-full bg-white/90 backdrop-blur border border-black/5">
+                <button
+                  type="button"
+                  onClick={annuler}
+                  disabled={!passe.current.length}
+                  title="Annuler (Ctrl+Z)"
+                  aria-label="Annuler la dernière modification"
+                  className="h-6 px-2 rounded-l-full text-[#063B39]/70 hover:text-[#063B39] disabled:opacity-30 flex items-center"
+                >
+                  <Undo2 className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={retablir}
+                  disabled={!futur.current.length}
+                  title="Rétablir (Ctrl+Maj+Z)"
+                  aria-label="Rétablir la modification annulée"
+                  className="h-6 px-2 rounded-r-full border-l border-black/5 text-[#063B39]/70 hover:text-[#063B39] disabled:opacity-30 flex items-center"
+                >
+                  <Redo2 className="w-3 h-3" />
+                </button>
+              </div>
+            )}
             {aDesPoses && (
               <button
                 type="button"
@@ -375,6 +472,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
               </div>
             </div>
             <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto px-4 sm:px-5 pb-4">
+              <p className="hidden lg:block mb-2 text-[11px] text-[#063B39]/55">Astuce : glissez un meuble directement sur le plan pour le poser où vous voulez.</p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {meublesZone.map((m) => {
                   const n = compte(m.id);
@@ -383,7 +481,17 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                       key={m.id}
                       type="button"
                       onClick={() => ouvrirNouveau(m.id)}
-                      className="group relative text-left p-2.5 rounded-2xl border border-stone-200/80 bg-[#FAF8F5] hover:border-[#C55D45]/50 hover:bg-white transition-colors"
+                      draggable
+                      onDragStart={(e) => {
+                        glisseCatalogue.id = m.id;
+                        e.dataTransfer.effectAllowed = 'copy';
+                        e.dataTransfer.setData('text/plain', m.id);
+                      }}
+                      onDragEnd={() => {
+                        glisseCatalogue.id = null;
+                      }}
+                      title="Cliquez pour choisir les options, ou glissez sur le plan"
+                      className="group relative text-left cursor-grab active:cursor-grabbing p-2.5 rounded-2xl border border-stone-200/80 bg-[#FAF8F5] hover:border-[#C55D45]/50 hover:bg-white transition-colors"
                     >
                       {n > 0 && (
                         <span className="absolute top-2 right-2 min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#063B39] text-white text-[11px] font-bold flex items-center justify-center">
