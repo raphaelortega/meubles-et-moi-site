@@ -249,6 +249,8 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
       type = 'autre';
       id = nouvelId('autre', true);
     }
+    // un couloir est un lieu de passage : ouvert sur l'entrée, l'escalier et les autres couloirs
+    const circulation = p.type === 'couloir' || undefined;
     // seules les fenêtres des murs du fond (haut et gauche) sont visibles sur la vue 3D
     const fenetres = (Array.isArray(p.fenetres) ? p.fenetres : [])
       .filter((f) => f && p.type !== 'exterieur' && p.type !== 'escalier' && (f.mur === 'haut' || f.mur === 'gauche'))
@@ -274,6 +276,7 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     const nom = (typeof p.nom === 'string' && p.nom.trim() ? p.nom.trim() : 'Pièce').slice(0, 30);
     const piece: Piece3D = { id, type, nom, x: arrondir(p.x + p.ox), y: p.y, w: p.w, d: p.d, fenetres };
     if (ouvertures.length) piece.ouvertures = ouvertures;
+    if (circulation) piece.circulation = true;
     if (p.nomNiveau) Object.assign(piece, { niveau: p.niveau, nomNiveau: p.nomNiveau, ox: p.ox });
     return piece;
   });

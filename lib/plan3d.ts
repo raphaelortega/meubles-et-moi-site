@@ -1,7 +1,7 @@
 // Plan 3D de l'appartement : pièces selon le type de logement, puis placement automatique
 // des meubles choisis dans le configurateur (components/composer/).
 // L'aménagement est une illustration : il ne montre pas les meubles réels qui seront chinés.
-import { Prim, box, cyl, vitre, poser, Rotation, proj, Vue3D, desintersecter } from './iso3d';
+import { Prim, box, cyl, vitre, arc, poser, Rotation, proj, Vue3D, desintersecter } from './iso3d';
 import { modele, Modele } from './modeles3d';
 import { MEUBLE_PAR_ID, ZoneId, teinte } from '@/data/catalogue';
 
@@ -31,6 +31,8 @@ export type Cote = 'nord' | 'sud' | 'est' | 'ouest';
 export interface Ouverture { mur: Cote; centre: number; largeur: number; type: 'porte' | 'passage' | 'entree' }
 export interface Piece3D {
   id: string; type: TypePiece; nom: string; x: number; y: number; w: number; d: number; fenetres: Fenetre[];
+  /** Couloir (lieu de passage) : jamais de cloison avec l'entrée, l'escalier ou un autre couloir */
+  circulation?: boolean;
   ouvertures?: Ouverture[];
   /** Logement sur plusieurs niveaux : numéro du niveau (0 = le plus bas), son nom, et l'abscisse de son coin
    *  haut gauche (les niveaux sont dessinés côte à côte, chacun avec ses murs) */
@@ -383,24 +385,59 @@ function cuisineContreOuest(s: Salle, instances: Instance[]): Set<Instance> {
 function construireSdb(s: Salle, instances: Instance[]): Set<Instance> {
   const faits = new Set<Instance>();
   const { w, d } = s.p;
-  // douche à l'italienne dans le coin du fond
-  s.prims.push(box(M, M, 0, 0.9, 0.9, 0.04, '#FFFFFF'), vitre(M, M + 0.9, 0.04, 0.9, 0.012, 1.9, '#CFE3EA'), box(M + 0.4, M, 1.95, 0.1, 0.25, 0.03, '#C7CACD'));
-  s.occ.push({ x0: 0, y0: 0, x1: M + 0.92, y1: M + 0.94, h: 2 });
-  // vasque contre le mur du fond
+  /** Poses possibles d'un équipement W × D (dos au mur) le long d'un mur, de la position préférée vers les autres */
+  const leLong = (W: number, D: number, mur: 'nord' | 'sud' | 'ouest' | 'est', pref = M): Pose[] => {
+    const long = mur === 'nord' || mur === 'sud' ? w : d;
+    const pas: number[] = [];
+    for (let t = M; t <= long - M - W + 0.001; t += 0.1) pas.push(Math.round(t * 100) / 100);
+    pas.sort((u, v) => Math.abs(u - pref) - Math.abs(v - pref));
+    return pas.map((t): Pose => {
+      if (mur === 'nord') return { rot: 0, x: t, y: M };
+      if (mur === 'sud') return { rot: 180, x: t, y: d - M - D };
+      if (mur === 'ouest') return { rot: 90, x: M, y: t };
+      return { rot: 270, x: w - M - D, y: t };
+    });
+  };
+  const empriseDe = (W: number, D: number, p: Pose): Rect => {
+    const tourne = p.rot === 90 || p.rot === 270;
+    return { x0: p.x, y0: p.y, x1: p.x + (tourne ? D : W), y1: p.y + (tourne ? W : D), h: 0 };
+  };
+  /** Première pose qui ne gêne ni une porte ni un autre équipement (sinon la première proposée) */
+  const choisir = (W: number, D: number, poses: Pose[]): Pose => poses.find((p) => s.libre(empriseDe(W, D, p))) ?? poses[0];
+  const poserFixe = (prims: Prim[], W: number, D: number, p: Pose, h: number) => {
+    s.prims.push(...poser(prims, W, D, p.rot, p.x, p.y));
+    s.occ.push({ ...empriseDe(W, D, p), h });
+  };
+
+  // douche à l'italienne dans un coin (vitre côté pièce)
+  const douche = [box(0, 0, 0, 0.9, 0.9, 0.04, '#FFFFFF'), vitre(0, 0.9, 0.04, 0.9, 0.012, 1.9, '#CFE3EA'), box(0.4, 0, 1.95, 0.1, 0.25, 0.03, '#C7CACD')];
+  const coins: Pose[] = [
+    { rot: 0, x: M, y: M },
+    { rot: 0, x: w - M - 0.9, y: M },
+    { rot: 180, x: M, y: d - M - 0.92 },
+    { rot: 180, x: w - M - 0.9, y: d - M - 0.92 },
+  ];
+  poserFixe(douche, 0.9, 0.92, choisir(0.9, 0.92, coins), 2);
+
+  // vasque contre un mur, de préférence celui du fond
   const vasque = instances.find((i) => i.article.meubleId === 'meuble-vasque');
   const vx = Math.min(1.15, w - 0.9);
   if (vasque) {
-    s.placer(vasque.article, vasque.m, { rot: 0, x: vx, y: M });
+    const { w: W, d: D } = vasque.m;
+    const poses = (['nord', 'ouest', 'est', 'sud'] as const).flatMap((m) => leLong(W, D, m, m === 'nord' ? vx : M));
+    s.placer(vasque.article, vasque.m, choisir(W, D, poses.length ? poses : [{ rot: 0, x: vx, y: M }]));
     faits.add(vasque);
   } else {
-    s.prims.push(cyl(vx + 0.3, M + 0.22, 0, 0.08, 0.78, '#FFFFFF'), box(vx, M, 0.78, 0.6, 0.45, 0.12, '#FFFFFF'), box(vx + 0.28, M, 0.9, 0.04, 0.06, 0.12, '#C7CACD'));
-    s.occ.push({ x0: vx, y0: 0, x1: vx + 0.6, y1: M + 0.5, h: 0.95 });
+    const prims = [cyl(0.3, 0.22, 0, 0.08, 0.78, '#FFFFFF'), box(0, 0, 0.78, 0.6, 0.45, 0.12, '#FFFFFF'), box(0.28, 0, 0.9, 0.04, 0.06, 0.12, '#C7CACD')];
+    const poses = (['nord', 'ouest', 'est', 'sud'] as const).flatMap((m) => leLong(0.6, 0.5, m, m === 'nord' ? vx : M));
+    poserFixe(prims, 0.6, 0.5, choisir(0.6, 0.5, poses.length ? poses : [{ rot: 0, x: vx, y: M }]), 0.95);
   }
-  // WC contre le mur ouest
-  if (d >= 2.2) {
-    const wy = M + 1.15;
-    s.prims.push(box(M, wy, 0, 0.18, 0.42, 0.85, '#FFFFFF'), box(M + 0.18, wy + 0.04, 0, 0.5, 0.34, 0.4, '#FFFFFF'));
-    s.occ.push({ x0: 0, y0: wy, x1: M + 0.75, y1: wy + 0.42, h: 0.85 });
+
+  // WC dos au mur, de préférence à l'ouest
+  if (d >= 2.2 || w >= 2.2) {
+    const prims = [box(0, 0, 0, 0.42, 0.18, 0.85, '#FFFFFF'), box(0.04, 0.18, 0, 0.34, 0.5, 0.4, '#FFFFFF')];
+    const poses = (['ouest', 'est', 'nord', 'sud'] as const).flatMap((m) => leLong(0.42, 0.7, m, m === 'ouest' ? M + 1.15 : M));
+    if (poses.length) poserFixe(prims, 0.42, 0.7, choisir(0.42, 0.7, poses), 0.85);
   }
   return faits;
 }
@@ -743,10 +780,10 @@ function dessinerExterieur(p: Piece3D, pieces: Piece3D[], prims: Prim[]) {
 
 const BAS = 0.4; // hauteur des cloisons, et des murs coupés au premier plan
 const HAUT_PORTE = 2.1;
-const HAUT_BATTANT = 0.75; // battant ouvert, coupé comme les cloisons
 const BATTANT = '#D2B48C';
 const PORTE_ENTREE = '#8A6A4A';
 const SEUIL = '#B89C78';
+const ARC_PORTE = '#8A6A4A';
 const LETTRE: Record<Cote, 'N' | 'S' | 'E' | 'O'> = { nord: 'N', sud: 'S', est: 'E', ouest: 'O' };
 const OPPOSE: Record<Cote, Cote> = { nord: 'sud', sud: 'nord', est: 'ouest', ouest: 'est' };
 const COTES: Cote[] = ['nord', 'ouest', 'sud', 'est'];
@@ -777,6 +814,8 @@ function soustraire(segs: Seg[], trous: Seg[]): Seg[] {
 }
 
 /** Ouvertures d'une pièce sur un de ses côtés, en coordonnées du logement */
+const estCirculation = (p: Piece3D) => p.type === 'entree' || p.type === 'escalier' || Boolean(p.circulation);
+
 function ouverturesDe(p: Piece3D, cote: Cote): OuvertureAbs[] {
   const b = bord(p, cote);
   return (p.ouvertures ?? [])
@@ -812,14 +851,16 @@ function calculerMurs(pieces: Piece3D[], fond: Array<'N' | 'S' | 'E' | 'O'>) {
     (degagements[r.id] ??= []).push(rect);
   };
 
-  /** Battant ouvert à 90° dans la pièce où il s'ouvre, charnière au début de l'ouverture */
-  const battant = (o: OuvertureAbs, horiz: boolean, c: number) => {
+  /**
+   * Porte fermée, avec au sol l'arc qui montre de quel côté elle s'ouvre (charnière au début de l'ouverture,
+   * battant vers la pièce où il s'ouvre) ; renvoie la longueur du battant
+   */
+  const sensOuverture = (o: OuvertureAbs, horiz: boolean, c: number) => {
     const r = o.dans;
     const L = Math.max(0.3, Math.min(o.a1 - o.a0 - 0.04, (horiz ? r.d : r.w) - 0.15));
     const versSud = horiz ? r.y + r.d / 2 > c : r.x + r.w / 2 > c;
-    const c0 = versSud ? c : c - L;
-    const couleur = o.type === 'entree' ? PORTE_ENTREE : BATTANT;
-    prims.push(horiz ? box(o.a0 + 0.02, c0, 0, 0.04, L, HAUT_BATTANT, couleur) : box(c0, o.a0 + 0.02, 0, L, 0.04, HAUT_BATTANT, couleur));
+    const sens = versSud ? 1 : -1;
+    prims.push(horiz ? arc(o.a0 + 0.02, c, 0.011, L, [1, 0], [0, sens], ARC_PORTE) : arc(c, o.a0 + 0.02, 0.011, L, [0, 1], [sens, 0], ARC_PORTE));
     return L;
   };
 
@@ -841,39 +882,60 @@ function calculerMurs(pieces: Piece3D[], fond: Array<'N' | 'S' | 'E' | 'O'>) {
         if (ext.length) exterieurs.push({ p, cote, segs: ext });
         const haut = fond.includes(LETTRE[cote]);
         const c0 = b.dehors < 0 ? b.c - 0.12 : b.c;
+        // pièces du même niveau situées derrière ce côté (vues à travers lui)
+        const caches: Seg[] = pieces
+          .filter((q) => q !== p && (q.ox ?? 0) === (p.ox ?? 0))
+          .filter((q) => {
+            const bq = bord(q, OPPOSE[cote]);
+            return b.dehors < 0 ? bq.c <= b.c + 0.01 : bq.c >= b.c - 0.01;
+          })
+          .map((q) => ({ a0: bord(q, OPPOSE[cote]).a0, a1: bord(q, OPPOSE[cote]).a1 }))
+          .filter((t) => t.a1 - t.a0 > 0.05);
         for (const seg of ext) {
           // sur un mur extérieur, seules les portes comptent (un « côté ouvert » ne concerne que les pièces voisines)
           const ouv = propres.filter((o) => o.type !== 'passage' && o.a0 < seg.a1 - 0.01 && o.a1 > seg.a0 + 0.01).map((o) => ({ ...o, a0: Math.max(o.a0, seg.a0), a1: Math.min(o.a1, seg.a1) }));
           // prolongé de l'épaisseur du mur aux angles de la pièce, pour fermer les coins
           const a0 = Math.abs(seg.a0 - b.a0) < 0.01 ? seg.a0 - 0.12 : seg.a0;
           const a1 = Math.abs(seg.a1 - b.a1) < 0.01 ? seg.a1 + 0.12 : seg.a1;
-          for (const plein of soustraire([{ a0, a1 }], ouv)) pave(b.horiz, plein.a0, plein.a1, c0, 0.12, 0, haut ? HAUTEUR_MUR : BAS, MUR);
+          // en entier seulement là où le mur ne cache aucune pièce située derrière lui
+          for (const plein of soustraire([{ a0, a1 }], ouv)) {
+            const hauts = haut ? soustraire([plein], caches) : [];
+            for (const h of hauts) pave(b.horiz, h.a0, h.a1, c0, 0.12, 0, HAUTEUR_MUR, MUR);
+            for (const l of soustraire([plein], hauts)) pave(b.horiz, l.a0, l.a1, c0, 0.12, 0, BAS, MUR);
+          }
           // socle sous le mur, à la hauteur de la dalle (dessiné avec les sols)
           pave(b.horiz, a0, a1, c0, 0.12, -0.12, 0.12, MUR);
           for (const o of ouv) {
-            if (haut) {
+            if (haut && !caches.some((t) => t.a0 < o.a1 - 0.01 && t.a1 > o.a0 + 0.01)) {
               // linteau au-dessus de l'ouverture, porte fermée dessinée dans le mur
               pave(b.horiz, o.a0, o.a1, c0, 0.12, HAUT_PORTE, HAUTEUR_MUR - HAUT_PORTE, MUR);
-              if (o.type !== 'passage') pave(b.horiz, o.a0 + 0.04, o.a1 - 0.04, c0 + 0.035, 0.05, 0, HAUT_PORTE - 0.02, o.type === 'entree' ? PORTE_ENTREE : BATTANT);
-              degager(p, b.horiz, b.c, o.a0, o.a1, 0.6);
+              pave(b.horiz, o.a0 + 0.04, o.a1 - 0.04, c0 + 0.035, 0.05, 0, HAUT_PORTE - 0.02, o.type === 'entree' ? PORTE_ENTREE : BATTANT);
             } else {
+              // mur coupé au premier plan : porte fermée à la même hauteur que le mur
               pave(b.horiz, o.a0, o.a1, c0, 0.12, 0, 0.012, SEUIL);
-              const L = o.type === 'passage' ? 0.6 : battant(o, b.horiz, b.c);
-              degager(p, b.horiz, b.c, o.a0, o.a1, Math.max(0.6, L));
+              pave(b.horiz, o.a0 + 0.02, o.a1 - 0.02, c0 + 0.035, 0.05, 0, BAS, o.type === 'entree' ? PORTE_ENTREE : BATTANT);
             }
+            const L = sensOuverture(o, b.horiz, b.c);
+            degager(p, b.horiz, b.c, o.a0, o.a1, Math.max(0.6, L));
           }
         }
 
         // --- cloisons entre pièces (dessinées une fois, depuis le côté nord ou ouest) ---
         if (cote !== 'nord' && cote !== 'ouest') continue;
         for (const v of voisines) {
-          const ouv = [...propres, ...ouverturesDe(v.q, OPPOSE[cote])]
+          // entre deux lieux de passage (entrée, couloir, escalier), pas de cloison
+          const passage = estCirculation(p) && estCirculation(v.q) ? [{ a0: v.a0, a1: v.a1, type: 'passage' as const, dans: p }] : [];
+          const ouv = [...propres, ...ouverturesDe(v.q, OPPOSE[cote]), ...passage]
             .filter((o) => o.a0 < v.a1 - 0.01 && o.a1 > v.a0 + 0.01)
             .map((o) => ({ ...o, a0: Math.max(o.a0, v.a0), a1: Math.min(o.a1, v.a1) }));
           for (const plein of soustraire([{ a0: v.a0, a1: v.a1 }], ouv)) pave(b.horiz, plein.a0, plein.a1, b.c - 0.04, 0.08, 0, BAS, CLOISON);
           for (const o of ouv) {
-            const L = o.type === 'passage' ? 0.6 : battant(o, b.horiz, b.c);
-            if (o.type !== 'passage') pave(b.horiz, o.a0, o.a1, b.c - 0.04, 0.08, 0, 0.012, SEUIL);
+            let L = 0.6;
+            if (o.type !== 'passage') {
+              pave(b.horiz, o.a0, o.a1, b.c - 0.04, 0.08, 0, 0.012, SEUIL);
+              pave(b.horiz, o.a0 + 0.02, o.a1 - 0.02, b.c - 0.02, 0.04, 0, BAS, o.type === 'entree' ? PORTE_ENTREE : BATTANT);
+              L = sensOuverture(o, b.horiz, b.c);
+            }
             // devant l'ouverture, des deux côtés
             degager(p, b.horiz, b.c, o.a0, o.a1, o.dans === p ? Math.max(0.6, L) : 0.6);
             degager(v.q, b.horiz, b.c, o.a0, o.a1, o.dans === v.q ? Math.max(0.6, L) : 0.6);

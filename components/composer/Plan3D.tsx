@@ -30,8 +30,8 @@ const Formes = memo(function Formes({ liste, recents = [], surbrillance, selecti
           fill: f.fill,
           opacity: f.uid && f.uid === estompe ? 0.18 : f.opacite,
           className: `${uid && recents.includes(uid) ? 'mm-pop' : ''} ${interactif && f.uid ? (deplacable ? 'cursor-grab' : 'cursor-pointer') : ''}`,
-          stroke: marque ? '#C55D45' : f.t === 'poly' && f.opacite === undefined ? f.fill : undefined,
-          strokeWidth: marque ? 1.6 : 0.4,
+          stroke: marque ? '#C55D45' : f.t === 'path' && f.trait ? f.trait : f.t === 'poly' && f.opacite === undefined ? f.fill : undefined,
+          strokeWidth: marque ? 1.6 : f.t === 'path' && f.trait ? 1 : 0.4,
           strokeLinejoin: 'round' as const,
           'data-cle': interactif ? f.uid : undefined,
         };

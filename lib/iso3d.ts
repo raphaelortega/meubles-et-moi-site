@@ -7,13 +7,16 @@ export type Prim =
   /** Cylindre vertical : x, y = centre de la base */
   | { k: 'cyl'; x: number; y: number; z: number; r: number; h: number; c: string; uid?: string }
   /** Sphère : x, y, z = centre */
-  | { k: 'sph'; x: number; y: number; z: number; r: number; c: string; uid?: string };
+  | { k: 'sph'; x: number; y: number; z: number; r: number; c: string; uid?: string }
+  /** Quart de cercle à plat (sens d'ouverture d'une porte) : centre (x, y), du vecteur u (porte fermée) au vecteur w (porte ouverte) */
+  | { k: 'arc'; x: number; y: number; z: number; r: number; ux: number; uy: number; wx: number; wy: number; c: string; uid?: string };
 
 export const box = (x: number, y: number, z: number, w: number, d: number, h: number, c: string): Prim => ({ k: 'box', x, y, z, w, d, h, c });
 /** Volume translucide (vitre) */
 export const vitre = (x: number, y: number, z: number, w: number, d: number, h: number, c: string, op = 0.45): Prim => ({ k: 'box', x, y, z, w, d, h, c, op });
 export const cyl = (x: number, y: number, z: number, r: number, h: number, c: string): Prim => ({ k: 'cyl', x, y, z, r, h, c });
 export const sph = (x: number, y: number, z: number, r: number, c: string): Prim => ({ k: 'sph', x, y, z, r, c });
+export const arc = (x: number, y: number, z: number, r: number, u: [number, number], w: [number, number], c: string): Prim => ({ k: 'arc', x, y, z, r, ux: u[0], uy: u[1], wx: w[0], wy: w[1], c });
 
 const COS = Math.cos(Math.PI / 6);
 const SIN = 0.5;
@@ -108,6 +111,11 @@ export interface Boite { x0: number; x1: number; y0: number; y1: number; z0: num
 export function boite(p: Prim): Boite {
   if (p.k === 'box') return { x0: p.x, x1: p.x + p.w, y0: p.y, y1: p.y + p.d, z0: p.z, z1: p.z + p.h };
   if (p.k === 'cyl') return { x0: p.x - p.r, x1: p.x + p.r, y0: p.y - p.r, y1: p.y + p.r, z0: p.z, z1: p.z + p.h };
+  if (p.k === 'arc') {
+    const xs = [p.x, p.x + p.r * p.ux, p.x + p.r * p.wx, p.x + p.r * (p.ux + p.wx)];
+    const ys = [p.y, p.y + p.r * p.uy, p.y + p.r * p.wy, p.y + p.r * (p.uy + p.wy)];
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), z0: p.z, z1: p.z + 0.001 };
+  }
   return { x0: p.x - p.r, x1: p.x + p.r, y0: p.y - p.r, y1: p.y + p.r, z0: p.z - p.r, z1: p.z + p.r };
 }
 
@@ -285,7 +293,7 @@ export function desintersecter(prims: Prim[]): Prim[] {
 
 export type Forme =
   | { t: 'poly'; points: string; fill: string; uid?: string; opacite?: number }
-  | { t: 'path'; d: string; fill: string; uid?: string; opacite?: number }
+  | { t: 'path'; d: string; fill: string; uid?: string; opacite?: number; trait?: string }
   | { t: 'ellipse'; cx: number; cy: number; rx: number; ry: number; fill: string; uid?: string; opacite?: number };
 
 export function formes(primsTries: Prim[], v: Vue3D = VUE_ISO): Forme[] {
@@ -320,6 +328,17 @@ export function formes(primsTries: Prim[], v: Vue3D = VUE_ISO): Forme[] {
         d: `M${(hx - rx).toFixed(1)} ${hy.toFixed(1)} L${(hx - rx).toFixed(1)} ${by.toFixed(1)} A${rx.toFixed(1)} ${ry.toFixed(1)} 0 0 0 ${(hx + rx).toFixed(1)} ${by.toFixed(1)} L${(hx + rx).toFixed(1)} ${hy.toFixed(1)} Z`,
       });
       out.push({ t: 'ellipse', uid, cx: hx, cy: hy, rx, ry, fill: eclaircir(p.c, 0.08) });
+    } else if (p.k === 'arc') {
+      const pts: string[] = [];
+      for (let k = 0; k <= 16; k++) {
+        const t = (k / 16) * (Math.PI / 2);
+        const [a, b] = proj(p.x + p.r * (Math.cos(t) * p.ux + Math.sin(t) * p.wx), p.y + p.r * (Math.cos(t) * p.uy + Math.sin(t) * p.wy), p.z, v);
+        pts.push(`${a.toFixed(1)} ${b.toFixed(1)}`);
+      }
+      const [hx, hy] = proj(p.x, p.y, p.z, v);
+      const centre = `${hx.toFixed(1)} ${hy.toFixed(1)}`;
+      out.push({ t: 'path', uid, fill: p.c, opacite: 0.16, d: `M${centre} L${pts.join(' L')} Z` });
+      out.push({ t: 'path', uid, fill: 'none', trait: p.c, d: `M${centre} L${pts.join(' L')} Z` });
     } else {
       const [cx, cy] = proj(p.x, p.y, p.z, v);
       const r = p.r * ECHELLE;
