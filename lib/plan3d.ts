@@ -18,6 +18,8 @@ export interface ArticleProjet {
   precisions: string;
   /** Positions déplacées à la main, par exemplaire (sinon placement automatique) */
   poses?: (PoseManuelle | null)[];
+  /** Photos d'inspiration envoyées par le client (adresses du stockage du site) */
+  photos?: string[];
 }
 
 /** exterieur : balcon, terrasse ou loggia (sol extérieur, garde-corps, pas de murs) ; escalier : trémie, rien n'y est posé */

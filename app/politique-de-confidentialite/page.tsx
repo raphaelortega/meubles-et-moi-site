@@ -98,6 +98,14 @@ export default function PolitiqueConfidentialitePage() {
           demande. Seule la liste des pièces reproduites (noms et dimensions approximatives) est gardée dans votre navigateur,
           puis envoyée avec votre demande si vous la validez. Évitez d’importer un plan qui comporte votre nom ou votre adresse.
         </p>}
+        <p>
+          <strong>Photos d’inspiration :</strong> si vous ajoutez une photo à un meuble de votre projet, elle est réduite
+          dans votre navigateur puis enregistrée chez notre hébergeur Vercel (stockage Vercel Blob, situé à Paris). Elle
+          reçoit une adresse web longue et impossible à deviner, qui figure dans votre demande et dans le lien de partage
+          de votre projet : toute personne qui possède cette adresse peut voir la photo. N’envoyez pas de photo où
+          apparaissent des personnes ou des informations personnelles. Vous pouvez nous demander de supprimer vos
+          photos à tout moment (section 7, « Vos droits »).
+        </p>
       </SectionLegale>
 
       <SectionLegale titre="4. Pixel Meta (publicité)">
@@ -132,7 +140,7 @@ export default function PolitiqueConfidentialitePage() {
         <p>Certaines données sont traitées par des prestataires établis aux États-Unis, donc hors de l’Union européenne :</p>
         <ul className="list-disc pl-5 space-y-1">
           <li>Formspree, qui achemine les demandes d’estimation (section 1) ;</li>
-          <li>Vercel Inc., qui héberge le site et fournit la mesure d’audience et de performance (section 2) ;</li>
+          <li>Vercel Inc., qui héberge le site, conserve les photos d’inspiration que vous ajoutez (section 3) et fournit la mesure d’audience et de performance (section 2) ;</li>
           {IMPORT_PLAN && <li>Anthropic, uniquement si vous importez le plan de votre logement (section 3) ;</li>}
           <li>Meta Platforms, uniquement si vous acceptez le pixel Meta (section 4) ;</li>
           <li>Google, pour le chargement des polices de caractères (section 5).</li>

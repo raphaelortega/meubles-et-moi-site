@@ -1,6 +1,7 @@
 // Outils du configurateur : valeurs par défaut, texte envoyé avec la demande de devis, liste minimale.
 import { MEUBLES, MEUBLE_PAR_ID, MINIMUM_MEUBLE, Meuble } from '@/data/catalogue';
 import { ArticleProjet, Piece3D, PoseManuelle, pieceParDefaut } from './plan3d';
+import { estPhotoValide, PHOTOS_MAX } from './photos';
 
 export const optionsParDefaut = (m: Meuble): Record<string, string> => Object.fromEntries(m.options.map((o) => [o.id, o.defaut]));
 
@@ -47,7 +48,8 @@ export function nettoyerListe(brut: unknown): ArticleProjet[] {
         return v && Number.isFinite(v.x) && Number.isFinite(v.y) && [0, 90, 180, 270].includes(v.rot) ? { x: v.x, y: v.y, rot: v.rot } : null;
       };
       const poses = Array.isArray(a.poses) ? a.poses.slice(0, 20).map(poseValide) : undefined;
-      return { ...a, options, quantite: Math.max(1, Number(a.quantite) || 1), precisions: typeof a.precisions === 'string' ? a.precisions : '', poses };
+      const photos = Array.isArray(a.photos) ? a.photos.filter(estPhotoValide).slice(0, PHOTOS_MAX) : [];
+      return { ...a, options, quantite: Math.max(1, Number(a.quantite) || 1), precisions: typeof a.precisions === 'string' ? a.precisions : '', poses, photos: photos.length ? photos : undefined };
     });
 }
 
@@ -97,7 +99,8 @@ export function formaterListe(articles: ArticleProjet[], pieces: Piece3D[]): str
       lignes: ici.map((a) => {
         const nom = MEUBLE_PAR_ID[a.meubleId]?.nom ?? a.meubleId;
         const opts = resumeOptions(a);
-        return `• ${nom} ×${a.quantite}${opts ? ` — ${opts}` : ''}${a.precisions.trim() ? ` — « ${a.precisions.trim()} »` : ''}`;
+        const photos = (a.photos ?? []).map((u, k) => `\n   📷 Photo d'inspiration${a.photos!.length > 1 ? ` ${k + 1}` : ''} : ${u}`).join('');
+        return `• ${nom} ×${a.quantite}${opts ? ` — ${opts}` : ''}${a.precisions.trim() ? ` — « ${a.precisions.trim()} »` : ''}${photos}`;
       }),
     });
   }

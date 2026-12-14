@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info, Upload, RotateCcw,
-  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles, Lamp, Undo2, Redo2,
+  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles, Lamp, Undo2, Redo2, ImagePlus, Loader2, Camera,
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
 import { ArticleProjet, Piece3D, PoseManuelle, MeubleScene, planLogement, pieceParDefaut } from '@/lib/plan3d';
@@ -14,6 +14,7 @@ import { Plan3D, Vignette, glisseCatalogue } from './Plan3D';
 import { ImportPlan } from './ImportPlan';
 import { PartageProjet, PartageProps } from './PartageProjet';
 import { PLANS_MAX } from '@/lib/planImporte';
+import { envoyerPhoto, PHOTOS_MAX } from '@/lib/photos';
 import { enTetesAcces } from '@/lib/accesPlans';
 
 // « Importer mon plan » (lecture par Claude, voir app/api/plan/route.ts). Coupure d'urgence :
@@ -46,6 +47,7 @@ interface Brouillon {
   quantite: number;
   piece: string | null;
   precisions: string;
+  photos?: string[];
 }
 
 interface ComposerProjetProps {
@@ -181,12 +183,13 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
 
   const ouvrirExistant = (uid: string) => {
     const a = articles.find((k) => k.uid === uid);
-    if (a) setBrouillon({ ...a, options: { ...a.options } });
+    if (a) setBrouillon({ ...a, options: { ...a.options }, photos: a.photos ? [...a.photos] : undefined });
   };
 
   const valider = () => {
     if (!brouillon) return;
-    const { uid, ...reste } = brouillon;
+    const { uid, ...brut } = brouillon;
+    const reste = { ...brut, photos: brut.photos?.length ? brut.photos : undefined };
     if (uid) {
       // changement de pièce : le meuble est replacé automatiquement dans sa nouvelle pièce
       onChange(articles.map((a) => (a.uid === uid ? { ...a, ...reste, poses: a.piece === reste.piece ? a.poses : undefined } : a)));
@@ -255,7 +258,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
       if (a.uid !== uid) out.push(a);
       else if (a.quantite > 1) out.push({ ...a, quantite: a.quantite - 1, poses: a.poses ? Array.from({ length: a.quantite }, (_, j) => a.poses?.[j] ?? null).filter((_, j) => j !== k) : undefined });
     }
-    const memes = (a: ArticleProjet) => a.meubleId === depart.meubleId && a.piece === piece && a.precisions === depart.precisions && JSON.stringify(a.options) === JSON.stringify(depart.options);
+    const memes = (a: ArticleProjet) => a.meubleId === depart.meubleId && a.piece === piece && a.precisions === depart.precisions && JSON.stringify(a.options) === JSON.stringify(depart.options) && (a.photos ?? []).join() === (depart.photos ?? []).join();
     const i = out.findIndex(memes);
     if (i >= 0) {
       const c = out[i];
@@ -592,6 +595,15 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                                 <p className="text-[11px] text-[#063B39]/60 leading-snug line-clamp-2">{resumeOptions(a)}</p>
                                 {a.precisions.trim() && <p className="text-[11px] text-[#C55D45] leading-snug line-clamp-1">« {a.precisions.trim()} »</p>}
                               </div>
+                              {a.photos?.length ? (
+                                <button type="button" onClick={() => ouvrirExistant(a.uid)} className="relative shrink-0" aria-label={`Photo d'inspiration pour ${m?.nom}`}>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={a.photos[0]} alt="" className="w-10 h-10 rounded-lg object-cover border border-stone-200" loading="lazy" />
+                                  {a.photos.length > 1 && (
+                                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#063B39] text-white text-[10px] font-bold flex items-center justify-center">{a.photos.length}</span>
+                                  )}
+                                </button>
+                              ) : null}
                               <div className="flex items-center gap-1 shrink-0">
                                 <button type="button" onClick={() => changerQuantite(a.uid, -1)} disabled={a.quantite <= 1} aria-label={`Retirer un ${m?.nom}`} className="w-7 h-7 rounded-full border border-stone-200 flex items-center justify-center text-[#063B39] disabled:opacity-30">
                                   <Minus className="w-3.5 h-3.5" />
@@ -777,6 +789,7 @@ function FicheMeuble({ brouillon, pieces, onChange, onValider, onRetirer, onFerm
               className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-[#FAF8F5] text-xs text-[#063B39] placeholder-[#063B39]/40 focus:border-[#C55D45] focus:bg-white outline-none resize-none"
             />
           </label>
+          <PhotosInspiration photos={brouillon.photos ?? []} onChange={(photos) => maj({ photos })} />
           <p className="text-[11px] text-[#063B39]/55 leading-relaxed flex gap-1.5">
             <Sparkles className="w-3.5 h-3.5 shrink-0 mt-px text-[#C55D45]" />
             Ce sont vos préférences : nous chinons en seconde main la pièce la plus proche possible de ces choix.
@@ -794,5 +807,77 @@ function FicheMeuble({ brouillon, pieces, onChange, onValider, onRetirer, onFerm
         </div>
       </motion.div>
     </motion.div>
+  );
+}
+
+/** Photos d'inspiration d'un meuble : une image d'un modèle qui plaît (site, magazine, capture d'écran) */
+function PhotosInspiration({ photos, onChange }: { photos: string[]; onChange: (photos: string[]) => void }) {
+  const [envoi, setEnvoi] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const champ = useRef<HTMLInputElement>(null);
+  const actuelles = useRef(photos);
+  actuelles.current = photos;
+  const choisir = async (fichiers: FileList | null) => {
+    if (!fichiers?.length) return;
+    setErreur(null);
+    setEnvoi(true);
+    try {
+      for (const f of Array.from(fichiers).slice(0, PHOTOS_MAX - actuelles.current.length)) {
+        const url = await envoyerPhoto(f);
+        onChange([...actuelles.current, url]);
+        actuelles.current = [...actuelles.current, url];
+      }
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "La photo n'a pas pu être envoyée.");
+    } finally {
+      setEnvoi(false);
+      if (champ.current) champ.current.value = '';
+    }
+  };
+  return (
+    <div>
+      <span className="block text-xs font-bold text-[#063B39] mb-1">
+        Photo d&apos;inspiration <span className="font-normal text-[#063B39]/50">(facultatif)</span>
+      </span>
+      <p className="text-[11px] text-[#063B39]/60 leading-relaxed mb-2">
+        Un modèle qui vous plaît : photo, capture d&apos;écran d&apos;un site ou d&apos;un magazine. Nous chercherons en seconde main ce qui s&apos;en rapproche le plus.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {photos.map((u, k) => (
+          <div key={u} className="relative">
+            <a href={u} target="_blank" rel="noopener noreferrer" className="block">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={u} alt={`Photo d'inspiration ${k + 1}`} className="w-20 h-20 rounded-xl object-cover border border-stone-200" />
+            </a>
+            <button
+              type="button"
+              onClick={() => onChange(photos.filter((x) => x !== u))}
+              aria-label={`Retirer la photo ${k + 1}`}
+              className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-white border border-stone-200 shadow flex items-center justify-center text-[#063B39]/70 hover:text-red-600"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+        {photos.length < PHOTOS_MAX && (
+          <button
+            type="button"
+            onClick={() => champ.current?.click()}
+            disabled={envoi}
+            className="w-20 h-20 rounded-xl border-2 border-dashed border-stone-300 hover:border-[#C55D45]/60 text-[#063B39]/60 hover:text-[#C55D45] flex flex-col items-center justify-center gap-1 text-[10px] font-bold disabled:opacity-60"
+          >
+            {envoi ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />}
+            {envoi ? 'Envoi…' : 'Ajouter'}
+          </button>
+        )}
+      </div>
+      <input ref={champ} type="file" accept="image/*" multiple className="hidden" onChange={(e) => choisir(e.target.files)} />
+      {erreur && <p className="mt-2 text-[11px] text-red-600 leading-snug">{erreur}</p>}
+      {photos.length > 0 && (
+        <p className="mt-2 text-[10px] text-[#063B39]/45 leading-snug flex gap-1">
+          <Camera className="w-3 h-3 shrink-0 mt-px" /> La photo est jointe à votre demande. Évitez les photos où apparaissent des personnes ou des informations personnelles.
+        </p>
+      )}
+    </div>
   );
 }

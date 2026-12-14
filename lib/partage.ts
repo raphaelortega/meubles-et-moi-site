@@ -116,6 +116,7 @@ export function comparerVersions(avant: ArticleProjet[], apres: ArticleProjet[])
     if (a.piece !== b.piece) detail.push('changé de pièce');
     else if (!memesPoses(a, b)) detail.push('déplacé');
     if ((a.precisions ?? '') !== (b.precisions ?? '')) detail.push('précisions modifiées');
+    if ((a.photos ?? []).join() !== (b.photos ?? []).join()) detail.push((b.photos?.length ?? 0) > (a.photos?.length ?? 0) ? "photo d'inspiration ajoutée" : "photos d'inspiration modifiées");
     if (detail.length) changements.push(`${nomDe(b)} : ${detail.join(', ')}`);
   }
   for (const a of avant) if (!vus.has(a.uid)) retraits.push(`${nomDe(a)}${a.quantite > 1 ? ` × ${a.quantite}` : ''}`);
