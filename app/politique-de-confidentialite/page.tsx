@@ -3,6 +3,9 @@ import Link from 'next/link';
 import { PageLegale, SectionLegale } from '@/components/PageLegale';
 import { GererCookiesLien } from '@/components/ConsentementCookies';
 
+// « Importer mon plan » (configurateur) : actif sauf si NEXT_PUBLIC_IMPORT_PLAN vaut « non »
+const IMPORT_PLAN = process.env.NEXT_PUBLIC_IMPORT_PLAN !== 'non';
+
 export const metadata: Metadata = {
   title: 'Politique de confidentialité',
   description:
@@ -38,7 +41,7 @@ export default function PolitiqueConfidentialitePage() {
       <SectionLegale titre="1. Le formulaire d’estimation">
         <p>Quand vous demandez une estimation, nous recevons :</p>
         <ul className="list-disc pl-5 space-y-1">
-          <li>votre projet : type de bien, surface, équipements déjà présents, ambiance souhaitée ;</li>
+          <li>votre projet : type de bien, surface, équipements déjà présents, ambiance souhaitée, liste des meubles souhaités et leurs options ;</li>
           <li>vos coordonnées : prénom, téléphone et e-mail (obligatoires), quartier ou ville ;</li>
           <li>la réponse facultative à « Comment nous avez-vous connus ? » ;</li>
           <li>
@@ -83,6 +86,26 @@ export default function PolitiqueConfidentialitePage() {
           informations ne quittent votre navigateur que si vous envoyez une demande d’estimation : elles sont alors jointes
           à votre demande. Elles ne servent pas à la publicité.
         </p>
+        <p>
+          La liste de meubles que vous composez dans « Estimer mon projet » est aussi gardée dans votre navigateur, pour
+          ne pas la perdre si vous fermez la fenêtre. Elle n’est envoyée qu’avec votre demande, et elle est effacée de
+          votre navigateur une fois la demande envoyée.
+        </p>
+        {IMPORT_PLAN && <p>
+          <strong>Plan de votre logement :</strong> si vous utilisez « Importer mon plan », le fichier (image ou PDF) est
+          envoyé, par l’intermédiaire de notre hébergeur Vercel, à Anthropic, société américaine qui fournit le modèle d’intelligence artificielle Claude, dont le service d’analyse lit le plan pour en déduire les pièces et
+          leurs dimensions approximatives. Le fichier n’est pas conservé par Meubles&amp;moi et n’est pas joint à votre
+          demande. Seule la liste des pièces reproduites (noms et dimensions approximatives) est gardée dans votre navigateur,
+          puis envoyée avec votre demande si vous la validez. Évitez d’importer un plan qui comporte votre nom ou votre adresse.
+        </p>}
+        <p>
+          <strong>Photos d’inspiration :</strong> si vous ajoutez une photo à un meuble de votre projet, elle est réduite
+          dans votre navigateur puis enregistrée chez notre hébergeur Vercel (stockage Vercel Blob, situé à Paris). Elle
+          reçoit une adresse web longue et impossible à deviner, qui figure dans votre demande et dans le lien de partage
+          de votre projet : toute personne qui possède cette adresse peut voir la photo. N’envoyez pas de photo où
+          apparaissent des personnes ou des informations personnelles. Chaque photo est supprimée automatiquement un an
+          après son envoi, et vous pouvez nous demander de la supprimer plus tôt, à tout moment (section 7, « Vos droits »).
+        </p>
       </SectionLegale>
 
       <SectionLegale titre="4. Pixel Meta (publicité)">
@@ -117,7 +140,8 @@ export default function PolitiqueConfidentialitePage() {
         <p>Certaines données sont traitées par des prestataires établis aux États-Unis, donc hors de l’Union européenne :</p>
         <ul className="list-disc pl-5 space-y-1">
           <li>Formspree, qui achemine les demandes d’estimation (section 1) ;</li>
-          <li>Vercel Inc., qui héberge le site et fournit la mesure d’audience et de performance (section 2) ;</li>
+          <li>Vercel Inc., qui héberge le site, conserve les photos d’inspiration que vous ajoutez (section 3) et fournit la mesure d’audience et de performance (section 2) ;</li>
+          {IMPORT_PLAN && <li>Anthropic, uniquement si vous importez le plan de votre logement (section 3) ;</li>}
           <li>Meta Platforms, uniquement si vous acceptez le pixel Meta (section 4) ;</li>
           <li>Google, pour le chargement des polices de caractères (section 5).</li>
         </ul>

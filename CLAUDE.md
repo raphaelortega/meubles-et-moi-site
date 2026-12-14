@@ -33,13 +33,14 @@ Il n'y a pas de tests automatisés. Avant chaque commit : `npm run lint` puis `n
 - `app/api/quote/route.ts` : route API qui envoie les demandes de devis par e-mail (Resend, Brevo ou Formspree)
 - `components/` : une section du site par fichier.
 - `data/` : sources uniques des contenus chiffrés et répétés : `co2.ts` (CO₂e évité), `realisations.ts` (carrousel), `faq.ts` (FAQ affichée et JSON-LD).
+- `components/composer/`, `data/catalogue.ts`, `lib/plan3d.ts`, `lib/modeles3d.ts`, `lib/planImporte.ts` : configurateur « Composer mon projet » (étape Meubles de `QuoteModal`) avec plan 3D isométrique et import de plan. Catalogue volontairement simple : pas d'électroménager, rien qui demande perçage ou travaux, couleurs courantes en seconde main.
 - `components/Gallery.tsx` : réalisations clients. Les photos sont dans `public/images/realisations/`, en portrait 3:4, 768×1024.
 - `lib/supabase.ts` et `supabase/schema.sql` : enregistrement des demandes dans la table `leads`. **Inactif en production** (novembre 2026) : les variables Supabase de Vercel ne contiennent pas d'URL valide, donc les demandes partent seulement par e-mail via Formspree, avec une copie dans le `localStorage` du visiteur. Mettre à jour la politique de confidentialité si on l'active (choisir une région UE).
 - `public/` : images, logo et favicon
 
 ### Variables d'environnement
 
-Voir `.env.example`. Les variables utilisées par le code sont `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `RESEND_API_KEY` ou `BREVO_API_KEY`, `EMAIL_FROM`, `NOTIFICATION_EMAIL(S)`, `FORMSPREE_ID`, `FORMSPREE_URL` et `NEXT_PUBLIC_FORMSPREE_URLS`. Les variables `VITE_*` ne sont plus lues.
+Voir `.env.example`. Les variables utilisées par le code sont `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `RESEND_API_KEY` ou `BREVO_API_KEY`, `EMAIL_FROM`, `NOTIFICATION_EMAIL(S)`, `FORMSPREE_ID`, `FORMSPREE_URL`, `NEXT_PUBLIC_FORMSPREE_URLS` et, en option, `ANTHROPIC_API_KEY` (lecture des plans importés, `app/api/plan/route.ts`). Sans cette clé, sur Vercel, la lecture passe par Vercel AI Gateway avec le jeton OIDC du projet, facturée sur le compte Vercel. `PLANS_CODE_ILLIMITE` (optionnelle) lève la limite de 3 plans pour les fondateurs : ouvrir une fois le site avec `?acces-plans=<code>`. `BLOB_READ_WRITE_TOKEN` (ajoutée automatiquement par Vercel) donne accès au stockage Vercel Blob `meubles-et-moi-inspirations` (région Paris, accès public par lien impossible à deviner) : photos d'inspiration jointes aux meubles du projet (`app/api/photo/route.ts`, `lib/photos.ts`), supprimées automatiquement 365 jours après l'envoi (`ttlDays`). Sans elle, l'ajout de photo affiche un message d'indisponibilité. Les variables `VITE_*` ne sont plus lues.
 Le site se lance et se compile sans ces variables. Seuls l'envoi et l'enregistrement des devis ne fonctionnent pas.
 Ne jamais versionner `.env` ou `.env.local`, ni afficher la valeur d'une clé.
 

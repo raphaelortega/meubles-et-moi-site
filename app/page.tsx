@@ -10,6 +10,7 @@ import { FAQ } from '@/components/FAQ';
 import { FinalCTA } from '@/components/FinalCTA';
 import { Footer } from '@/components/Footer';
 import { QuoteModal, SimulatorData } from '@/components/QuoteModal';
+import { lireProjetDeLAdresse, ProjetPartage } from '@/lib/partage';
 import { EstimatePopup } from '@/components/EstimatePopup';
 
 // Délai avant le pop-up d’estimation (une fois par visite)
@@ -111,6 +112,20 @@ export default function Home() {
     }
   }, []);
 
+  // lien de partage d'un projet (#projet=…) : le projet s'ouvre directement à l'étape des meubles
+  const [projetPartage, setProjetPartage] = useState<ProjetPartage | null>(null);
+  useEffect(() => {
+    if (!window.location.hash.includes('projet=')) return;
+    lireProjetDeLAdresse(window.location.hash).then((p) => {
+      if (!p) return;
+      setProjetPartage(p);
+      setIsPopupOpen(false);
+      setIsEstimateModalOpen(true);
+      // l'adresse redevient celle du site : recharger la page ne ré-écrase pas les modifications
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    });
+  }, []);
+
   const handleOpenEstimate = () => {
     setIsPopupOpen(false);
     setIsEstimateModalOpen(true);
@@ -160,6 +175,7 @@ export default function Home() {
         isOpen={isEstimateModalOpen}
         onClose={handleCloseEstimate}
         simulatorData={simulatorData}
+        projetPartage={projetPartage}
       />
     </div>
   );
