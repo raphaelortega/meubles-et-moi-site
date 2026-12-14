@@ -68,7 +68,7 @@ export const Method: React.FC<MethodProps> = ({ onOpenEstimate }) => {
   };
 
   return (
-    <section id="methode" className="py-20 md:py-32 relative">
+    <section id="methode" className="pt-14 pb-20 md:pt-20 md:pb-32 relative">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* En-tête de section */}

@@ -74,7 +74,7 @@ export const Pillars: React.FC<PillarsProps> = ({ onOpenEstimate }) => {
   };
 
   return (
-    <section id="promesse" className="py-20 md:py-32 relative">
+    <section id="promesse" className="pt-20 pb-10 md:pt-32 md:pb-14 relative">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* En-tête de section épuré */}
