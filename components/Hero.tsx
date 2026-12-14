@@ -80,7 +80,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenEstimate }) => {
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-[#E8836B]"></span>
               </span>
               <span className="text-xs font-semibold text-white tracking-tight">
-                ✨ Aménagement clé en main, sur-mesure & circulaire
+                ✨ Ameublement clé en main • Location meublée à Lyon
               </span>
             </div>
           </motion.div>
@@ -90,10 +90,10 @@ export const Hero: React.FC<HeroProps> = ({ onOpenEstimate }) => {
             variants={itemVariants}
             className="font-display text-[2.4rem] sm:text-6xl lg:text-[min(72px,8.5vh)] font-extrabold text-white tracking-tight leading-[1.05] mb-5 drop-shadow-[0_2px_18px_rgba(0,0,0,0.25)]"
           >
-            On meuble votre intérieur.{' '}
-            <span className="block sm:inline whitespace-nowrap">À votre image.{' '}</span>
+            Votre logement meublé sur-mesure en seconde main,{' '}
+            <span className="block sm:inline whitespace-nowrap">livré, monté et{' '}</span>
             <span className="text-[#F0A08B] inline-block relative">
-              Écoresponsable.
+              prêt à louer.
               <svg
                 className="absolute -bottom-1.5 left-0 w-full h-2.5 text-[#F0A08B]/50 -z-10"
                 viewBox="0 0 100 12"
@@ -109,8 +109,8 @@ export const Hero: React.FC<HeroProps> = ({ onOpenEstimate }) => {
             variants={itemVariants}
             className="text-[15px] sm:text-lg text-white/90 font-normal leading-relaxed max-w-2xl mb-6 sm:mb-7"
           >
-            Particuliers, locataires, propriétaires et professionnels : un intérieur composé selon vos goûts, votre usage et votre logement, avec du mobilier de seconde main soigné, livré et monté clé en main.{' '}
-            <span className="font-semibold text-white">Zéro logistique, un impact concret.</span>
+            Service clé en main dédié aux propriétaires bailleurs (LMNP, colocation, courte durée) à Lyon et sa métropole. Étude sur plan en visio, sélection de pièces de qualité, livraison à l’étage, montage complet et évacuation des cartons.{' '}
+            <span className="font-semibold text-white">Zéro logistique à gérer.</span>
           </motion.p>
 
           {/* 2 boutons d'action */}

@@ -25,6 +25,17 @@ export interface Realisation {
 
 export const REALISATIONS: Realisation[] = [
   {
+    id: 'verriere-atelier',
+    nom: 'Moderne & Esprit Loft',
+    location: 'Lyon',
+    style: 'Style moderne, bois clair et touches de noir',
+    description: 'Un salon moderne et lumineux avec une verrière, un canapé confortable, une table basse pratique et un meuble TV en bois.',
+    highlights: ['Canapé confortable', 'Table basse pratique', 'Meuble TV en bois', 'Verrière noire'],
+    alt: 'Appartement à Lyon : salon avec canapé gris, cuisine avec bar en bois, suspensions et verrière noire',
+    image: '/images/realisations/realisation-loft-mobile.jpg',
+    imageLarge: '/images/realisations/realisation-loft-large.jpg',
+  },
+  {
     id: 'haussmannien-contemporain',
     nom: 'Haussmannien & Contemporain',
     location: 'Paris',
@@ -36,17 +47,6 @@ export const REALISATIONS: Realisation[] = [
     alt: 'Séjour haussmannien à Paris : canapé en velours bleu nuit, table ronde en bois, cheminée en marbre et parquet en chevrons',
     image: '/images/realisations/realisation-paris-mobile.jpg',
     imageLarge: '/images/realisations/realisation-paris-large.jpg',
-  },
-  {
-    id: 'verriere-atelier',
-    nom: 'Moderne & Esprit Loft',
-    location: 'Lyon',
-    style: 'Style moderne, bois clair et touches de noir',
-    description: 'Un salon moderne et lumineux avec une verrière, un canapé confortable, une table basse pratique et un meuble TV en bois.',
-    highlights: ['Canapé confortable', 'Table basse pratique', 'Meuble TV en bois', 'Verrière noire'],
-    alt: 'Appartement à Lyon : salon avec canapé gris, cuisine avec bar en bois, suspensions et verrière noire',
-    image: '/images/realisations/realisation-loft-mobile.jpg',
-    imageLarge: '/images/realisations/realisation-loft-large.jpg',
   },
   {
     id: 'scandinave-lumineux',
