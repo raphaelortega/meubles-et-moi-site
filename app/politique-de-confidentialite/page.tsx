@@ -103,8 +103,8 @@ export default function PolitiqueConfidentialitePage() {
           dans votre navigateur puis enregistrée chez notre hébergeur Vercel (stockage Vercel Blob, situé à Paris). Elle
           reçoit une adresse web longue et impossible à deviner, qui figure dans votre demande et dans le lien de partage
           de votre projet : toute personne qui possède cette adresse peut voir la photo. N’envoyez pas de photo où
-          apparaissent des personnes ou des informations personnelles. Vous pouvez nous demander de supprimer vos
-          photos à tout moment (section 7, « Vos droits »).
+          apparaissent des personnes ou des informations personnelles. Chaque photo est supprimée automatiquement un an
+          après son envoi, et vous pouvez nous demander de la supprimer plus tôt, à tout moment (section 7, « Vos droits »).
         </p>
       </SectionLegale>
 

@@ -875,7 +875,7 @@ function PhotosInspiration({ photos, onChange }: { photos: string[]; onChange: (
       {erreur && <p className="mt-2 text-[11px] text-red-600 leading-snug">{erreur}</p>}
       {photos.length > 0 && (
         <p className="mt-2 text-[10px] text-[#063B39]/45 leading-snug flex gap-1">
-          <Camera className="w-3 h-3 shrink-0 mt-px" /> La photo est jointe à votre demande. Évitez les photos où apparaissent des personnes ou des informations personnelles.
+          <Camera className="w-3 h-3 shrink-0 mt-px" /> La photo est jointe à votre demande et supprimée automatiquement au bout d&apos;un an. Évitez les photos où apparaissent des personnes ou des informations personnelles.
         </p>
       )}
     </div>

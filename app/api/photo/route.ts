@@ -3,6 +3,8 @@ import { put } from '@vercel/blob';
 
 // Photos d'inspiration jointes aux meubles du projet (stockage Vercel Blob, région Paris).
 // La photo est déjà réduite dans le navigateur (≈ 1600 px, JPEG) : on n'accepte que de petites images.
+// chaque photo est supprimée automatiquement un an après son envoi
+const DUREE_JOURS = 365;
 const TAILLE_MAX = 3 * 1024 * 1024;
 const TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
@@ -52,6 +54,7 @@ export async function POST(request: Request) {
       access: 'public',
       addRandomSuffix: true,
       contentType: type,
+      ttlDays: DUREE_JOURS,
     });
     return NextResponse.json({ url: blob.url });
   } catch (e) {
