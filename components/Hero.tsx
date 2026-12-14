@@ -70,7 +70,7 @@ export const Hero: React.FC<HeroProps> = ({ onOpenEstimate }) => {
           variants={containerVariants}
           initial="hidden"
           animate="visible"
-          className="flex flex-col items-center text-center max-w-4xl mx-auto"
+          className="flex flex-col items-center text-center max-w-4xl lg:max-w-6xl mx-auto"
         >
           {/* Badge animé */}
           <motion.div variants={itemVariants} className="mb-4">
@@ -88,9 +88,9 @@ export const Hero: React.FC<HeroProps> = ({ onOpenEstimate }) => {
           {/* Titre H1 : personnalisation plutôt que prix */}
           <motion.h1
             variants={itemVariants}
-            className="font-display text-[2.4rem] sm:text-6xl lg:text-[min(72px,8.5vh)] font-extrabold text-white tracking-tight leading-[1.05] mb-5 drop-shadow-[0_2px_18px_rgba(0,0,0,0.25)]"
+            className="font-display text-[2.4rem] sm:text-6xl lg:text-[min(72px,8.5vh)] font-extrabold text-white tracking-tight leading-[1.05] lg:text-balance mb-5 drop-shadow-[0_2px_18px_rgba(0,0,0,0.25)]"
           >
-            Votre logement meublé sur-mesure en seconde main,{' '}
+            Votre logement meublé sur‑mesure en seconde main,{' '}
             <span className="block sm:inline whitespace-nowrap">livré, monté et{' '}</span>
             <span className="text-[#F0A08B] inline-block relative">
               prêt à louer.
