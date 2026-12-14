@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info, Upload, RotateCcw,
-  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles, Lamp, Undo2, Redo2, ImagePlus, Loader2, Camera,
+  Utensils, GlassWater, Shirt, BedDouble, SprayCan, Package, Wrench, Sparkles, Lamp, Undo2, Redo2, ImagePlus, Loader2, Camera, MoreHorizontal,
 } from 'lucide-react';
 import { MEUBLES, MEUBLE_PAR_ID, ZONES, ZoneId, TEINTES, OptionMeuble } from '@/data/catalogue';
 import { ArticleProjet, Piece3D, PoseManuelle, MeubleScene, planLogement, pieceParDefaut } from '@/lib/plan3d';
@@ -39,6 +39,31 @@ const IconeMeuble: React.FC<{ id: string; options: Record<string, string>; class
     </span>
   );
 };
+
+const CLE_AIDE_PLAN = 'mm_aide_plan_vue';
+
+/** Bouton rond à icône du plan, sur téléphone : 40 px visibles, 44 px au doigt */
+function BoutonIcone({ label, onClick, disabled, accent, ouvert, children }: { label: string; onClick: () => void; disabled?: boolean; accent?: boolean; ouvert?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      aria-expanded={ouvert}
+      className="group w-11 h-11 flex items-center justify-center disabled:opacity-35"
+    >
+      <span
+        className={`w-10 h-10 rounded-full flex items-center justify-center shadow-sm border transition-colors ${
+          accent ? 'bg-[#C55D45] border-[#C55D45] text-white group-active:bg-[#b04f39]' : 'bg-white/95 backdrop-blur border-black/5 text-[#063B39] group-active:bg-[#FAF8F5]'
+        }`}
+      >
+        {children}
+      </span>
+    </button>
+  );
+}
 
 interface Brouillon {
   uid: string | null;
@@ -121,8 +146,32 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
     return () => window.removeEventListener('keydown', touche);
   }, []);
   const [importOuvert, setImportOuvert] = useState(false);
+  const defile = useRef<HTMLDivElement>(null);
+  const [menuOuvert, setMenuOuvert] = useState(false);
+  // « Dessin indicatif » : montré une fois sur téléphone et tablette, puis par le « i »
+  const [aideOuverte, setAideOuverte] = useState(false);
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(CLE_AIDE_PLAN)) setAideOuverte(true);
+    } catch {
+      // stockage indisponible : on montre le message
+      setAideOuverte(true);
+    }
+  }, []);
+  const fermerAide = () => {
+    setAideOuverte(false);
+    try {
+      localStorage.setItem(CLE_AIDE_PLAN, '1');
+    } catch {
+      // rien à mémoriser
+    }
+  };
   /** Plan affiché en grand, par-dessus le catalogue */
   const [agrandi, setAgrandi] = useState(false);
+  // plein écran : le plan couvre la zone visible, depuis le haut
+  useEffect(() => {
+    if (agrandi && defile.current) defile.current.scrollTop = 0;
+  }, [agrandi]);
   const [notePlan, setNotePlan] = useState<string | null>(null);
   // « Importer mon plan » n'est proposé que si la lecture automatique est activée côté serveur
   const [importActif, setImportActif] = useState(false);
@@ -333,7 +382,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   const nomPiece = (id: string | null) => (id ? pieces.find((p) => p.id === id)?.nom ?? '' : 'Linge & maison');
 
   return (
-    <div className="relative flex flex-col lg:flex-row h-full min-h-0 min-w-0 overflow-hidden bg-white">
+    <div className="relative h-full min-h-0 min-w-0 overflow-hidden bg-white">
       {importOuvert && onPlanImporte && (
         <ImportPlan
           restants={plansRestants}
@@ -347,12 +396,17 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           }}
         />
       )}
+      {/* sur téléphone, toute la colonne défile (plan puis catalogue, onglets collants) ; à partir de sm, chaque partie a sa hauteur */}
+      <div
+        ref={defile}
+        className={`relative flex flex-col lg:flex-row h-full min-h-0 min-w-0 overscroll-contain sm:overflow-hidden ${agrandi ? 'overflow-hidden' : 'overflow-y-auto'}`}
+      >
       {/* Plan 3D */}
       <div
         className={`bg-gradient-to-b from-[#F3EEE6] to-[#FAF8F5] ${
           agrandi
             ? 'absolute inset-0 z-20'
-            : 'relative shrink-0 h-[32vh] sm:h-[38vh] lg:h-auto lg:w-[56%] border-b lg:border-b-0 lg:border-r border-stone-200/80'
+            : 'relative shrink-0 h-[35vh] sm:h-[38vh] lg:h-auto lg:w-[56%] border-b lg:border-b-0 lg:border-r border-stone-200/80'
         }`}
       >
         <Plan3D
@@ -369,11 +423,84 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           onAgrandir={() => setAgrandi((v) => !v)}
           className="absolute inset-0 w-full h-full p-2 sm:p-4"
         />
-        <div className="absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-1.5 pointer-events-none">
+        {/* téléphone : une seule ligne, badge puis boutons-icônes ; titre et aide en dessous */}
+        <div className="sm:hidden absolute top-1 left-2 right-1 z-30 flex items-center justify-between gap-1 pointer-events-none">
+          <span className="px-2.5 py-1 rounded-full bg-[#063B39] text-white text-[11px] font-bold whitespace-nowrap">
+            {total} article{total > 1 ? 's' : ''}
+          </span>
+          <div className="flex items-center pointer-events-auto">
+            {(passe.current.length > 0 || futur.current.length > 0) && (
+              <>
+                <BoutonIcone label="Annuler la dernière modification" onClick={annuler} disabled={!passe.current.length}>
+                  <Undo2 className="w-4 h-4" />
+                </BoutonIcone>
+                <BoutonIcone label="Rétablir la modification annulée" onClick={retablir} disabled={!futur.current.length}>
+                  <Redo2 className="w-4 h-4" />
+                </BoutonIcone>
+              </>
+            )}
+            {onPlanImporte && importActif && (
+              <BoutonIcone label={planImporte ? 'Changer de plan' : 'Importer mon plan'} onClick={() => setImportOuvert(true)} accent>
+                <Upload className="w-4 h-4" />
+              </BoutonIcone>
+            )}
+            {partage && <PartageProjet {...partage} articles={articles} icone />}
+            {(aDesPoses || (onPlanImporte && planImporte)) && (
+              <div className="relative">
+                <BoutonIcone label="Autres actions" onClick={() => setMenuOuvert((v) => !v)} ouvert={menuOuvert}>
+                  <MoreHorizontal className="w-4 h-4" />
+                </BoutonIcone>
+                {menuOuvert && (
+                  <>
+                    <button type="button" aria-label="Fermer le menu" className="fixed inset-0 z-20 cursor-default" onClick={() => setMenuOuvert(false)} />
+                    <div role="menu" className="absolute right-1 top-11 z-30 min-w-[13rem] p-1 rounded-2xl bg-white shadow-xl border border-black/5">
+                      {aDesPoses && (
+                        <button type="button" role="menuitem" onClick={() => { setMenuOuvert(false); dispositionAuto(); }} className="w-full min-h-[44px] px-3 rounded-xl text-left text-xs font-bold text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-2">
+                          <RotateCcw className="w-4 h-4 text-[#063B39]/60" /> Disposition automatique
+                        </button>
+                      )}
+                      {onPlanImporte && planImporte && (
+                        <button type="button" role="menuitem" onClick={() => { setMenuOuvert(false); onPlanImporte(null); }} className="w-full min-h-[44px] px-3 rounded-xl text-left text-xs font-bold text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-2">
+                          <RotateCcw className="w-4 h-4 text-[#063B39]/60" /> Revenir au plan type
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="sm:hidden absolute top-[2.9rem] left-2 z-10 flex items-center pointer-events-auto">
+          <span className="pl-2.5 pr-1 py-0.5 rounded-l-full bg-white/90 backdrop-blur text-[9px] font-extrabold uppercase tracking-wide text-[#063B39] border border-r-0 border-black/5 leading-[22px]">
+            {planImporte ? 'Votre plan, reproduit' : 'Illustration de votre aménagement'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAideOuverte((v) => !v)}
+            aria-label="À propos de cette illustration"
+            aria-expanded={aideOuverte}
+            className="relative h-6 pl-1 pr-2 rounded-r-full bg-white/90 backdrop-blur border border-l-0 border-black/5 text-[#063B39]/60 flex items-center before:absolute before:-inset-2.5 before:content-['']"
+          >
+            <Info className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* à partir de sm : barre d'origine */}
+        <div className="hidden sm:flex absolute top-3 left-3 right-3 flex-wrap items-start justify-between gap-1.5 pointer-events-none">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wide text-[#063B39] border border-black/5">
               {planImporte ? 'Votre plan, reproduit' : 'Illustration de votre aménagement'}
             </span>
+            <button
+              type="button"
+              onClick={() => setAideOuverte((v) => !v)}
+              aria-label="À propos de cette illustration"
+              aria-expanded={aideOuverte}
+              className="lg:hidden pointer-events-auto w-7 h-7 rounded-full bg-white/90 backdrop-blur border border-black/5 text-[#063B39]/60 hover:text-[#063B39] flex items-center justify-center"
+            >
+              <Info className="w-3.5 h-3.5" />
+            </button>
             <span className="px-2.5 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold">
               {total} article{total > 1 ? 's' : ''}
             </span>
@@ -441,7 +568,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#063B39] text-white text-xs font-bold shadow-lg pointer-events-none whitespace-nowrap"
+              className="hidden sm:block absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#063B39] text-white text-xs font-bold shadow-lg pointer-events-none whitespace-nowrap"
               role="status"
             >
               {message}
@@ -449,11 +576,27 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           )}
         </AnimatePresence>
         {planImporte && notePlan && (
-          <div className="absolute top-[4.75rem] left-3 right-3 sm:right-auto sm:max-w-sm flex items-start gap-2 px-3 py-2 rounded-2xl bg-white/95 backdrop-blur border border-black/5 shadow-sm text-[11px] text-[#063B39]/75 leading-snug">
+          <div className="absolute top-[4.75rem] left-2 right-2 sm:left-3 sm:right-auto sm:max-w-sm flex items-start gap-2 px-3 py-2 rounded-2xl bg-white/95 backdrop-blur border border-black/5 shadow-sm text-[11px] text-[#063B39]/75 leading-snug">
             <Info className="w-3.5 h-3.5 shrink-0 mt-px text-[#C55D45]" />
             <span className="flex-1">{notePlan}</span>
             <button type="button" onClick={() => setNotePlan(null)} aria-label="Masquer" className="shrink-0 text-[#063B39]/50 hover:text-[#063B39]">
               <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {aideOuverte && (
+          <div className="lg:hidden absolute left-2 right-12 bottom-2 z-20 flex items-start gap-1.5 pl-3 pr-1 py-2 rounded-2xl bg-white/95 backdrop-blur border border-black/5 shadow-md text-[11px] text-[#063B39]/75 leading-snug" role="note">
+            <Info className="w-3.5 h-3.5 shrink-0 mt-px text-[#C55D45]" />
+            <span className="flex-1">
+              Dessin indicatif : vos meubles sont chinés au plus près de vos choix et seront un peu différents. Faites glisser un meuble pour le déplacer, touchez-le pour le tourner ou le modifier.
+            </span>
+            <button
+              type="button"
+              onClick={fermerAide}
+              aria-label="Fermer ce message"
+              className="relative shrink-0 w-7 h-7 -my-1 rounded-full text-[#063B39]/55 hover:text-[#063B39] flex items-center justify-center before:absolute before:-inset-2 before:content-['']"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
@@ -464,8 +607,8 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
       </div>
 
       {/* Catalogue et liste */}
-      <div className="flex-1 min-h-0 min-w-0 flex flex-col">
-        <div className="shrink-0 px-4 sm:px-5 pt-3 flex items-center gap-1.5 border-b border-stone-200/80">
+      <div className="min-w-0 flex flex-col sm:flex-1 sm:min-h-0">
+        <div className="sticky top-0 z-10 bg-white shrink-0 px-2 sm:px-5 pt-1 sm:pt-3 flex items-center gap-0.5 sm:gap-1.5 border-b border-stone-200/80">
           {(
             [
               ['catalogue', 'Ajouter des meubles', LayoutGrid],
@@ -476,7 +619,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
               key={id}
               type="button"
               onClick={() => setOnglet(id)}
-              className={`relative px-3 py-2.5 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors ${onglet === id ? 'text-[#063B39]' : 'text-[#063B39]/50 hover:text-[#063B39]/80'}`}
+              className={`relative min-h-[44px] sm:min-h-0 px-3 py-2.5 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors ${onglet === id ? 'text-[#063B39]' : 'text-[#063B39]/50 hover:text-[#063B39]/80'}`}
               aria-pressed={onglet === id}
             >
               <Icone className="w-4 h-4" />
@@ -487,7 +630,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         </div>
 
         {onglet === 'catalogue' ? (
-          <div className="flex-1 min-h-0 min-w-0 overflow-y-auto lg:overflow-visible lg:flex lg:flex-col">
+          <div className="min-w-0 sm:flex-1 sm:min-h-0 sm:overflow-y-auto lg:overflow-visible lg:flex lg:flex-col">
             <div className="shrink-0 px-4 sm:px-5 py-3 space-y-3">
               <button
                 type="button"
@@ -502,13 +645,18 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                   <span className="hidden sm:block text-[11px] text-[#063B39]/65 leading-snug">Le mobilier exigé par le décret n° 2015-981 (hors électroménager), pour chaque chambre. Vous ajustez ensuite.</span>
                 </span>
               </button>
-              <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="-mx-4 sm:-mx-5 px-4 sm:px-5 flex gap-1.5 overflow-x-auto max-sm:snap-x max-sm:scroll-px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Catégories">
                 {zonesVisibles.map((z) => (
                   <button
                     key={z.id}
                     type="button"
-                    onClick={() => setZone(z.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${zone === z.id ? 'bg-[#063B39] text-white border-[#063B39]' : 'bg-white text-[#063B39]/75 border-stone-200 hover:border-[#063B39]/40'}`}
+                    role="tab"
+                    aria-selected={zone === z.id}
+                    onClick={(e) => {
+                      setZone(z.id);
+                      e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+                    }}
+                    className={`shrink-0 max-sm:snap-start whitespace-nowrap min-h-[40px] sm:min-h-0 px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-full text-xs font-bold border transition-colors ${zone === z.id ? 'bg-[#063B39] text-white border-[#063B39] max-sm:shadow-sm' : 'bg-white text-[#063B39]/75 border-stone-200 hover:border-[#063B39]/40'}`}
                   >
                     {z.nom}
                   </button>
@@ -549,7 +697,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                         </span>
                       )}
                       <IconeMeuble id={m.id} options={optionsParDefaut(m)} className="w-full h-16 sm:h-20" />
-                      <span className="mt-1.5 block text-xs font-bold text-[#063B39] leading-tight min-h-[2rem]">{m.nom}</span>
+                      <span className="mt-1.5 block text-xs font-bold text-[#063B39] leading-tight min-h-[2rem] break-words hyphens-auto" lang="fr">{m.nom}</span>
                       <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#C55D45]">
                         <Plus className="w-3.5 h-3.5" /> Ajouter
                       </span>
@@ -560,7 +708,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
             </div>
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4">
+          <div className="sm:flex-1 sm:min-h-0 sm:overflow-y-auto px-4 sm:px-5 py-4">
             {articles.length === 0 ? (
               <div className="text-center py-10 px-4">
                 <p className="text-sm font-bold text-[#063B39]">Votre liste est vide</p>
@@ -633,11 +781,23 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
             )}
           </div>
         )}
-        <p className="lg:hidden shrink-0 px-4 py-2 text-[10px] text-[#063B39]/55 leading-snug border-t border-stone-200/80 flex gap-1.5">
-          <Info className="w-3.5 h-3.5 shrink-0 mt-px" />
-          Dessin indicatif : vos meubles sont chinés au plus près de vos choix et seront un peu différents. Faites glisser un meuble pour le déplacer, touchez-le pour le tourner ou le modifier.
-        </p>
       </div>
+      </div>
+
+      {/* message bref, en bas de l'écran sur téléphone (le plan peut être hors de vue) */}
+      <AnimatePresence>
+        {message && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="sm:hidden absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[90%] px-3.5 py-1.5 rounded-full bg-[#063B39] text-white text-xs font-bold shadow-lg pointer-events-none text-center"
+            role="status"
+          >
+            {message}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Fiche d'un meuble : options */}
       <AnimatePresence>

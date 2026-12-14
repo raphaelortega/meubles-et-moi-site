@@ -615,11 +615,11 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                     partage={{ versions, creerLien, onRestaurer: (a) => setArticles(nettoyerListe(a)) }}
                   />
                 </div>
-                <div className="shrink-0 px-4 sm:px-6 py-3 border-t border-stone-200/80 flex items-center justify-between gap-3 bg-white">
+                <div className="shrink-0 px-3 sm:px-6 pt-[7px] pb-[max(7px,env(safe-area-inset-bottom))] sm:py-3 border-t border-stone-200/80 flex items-center justify-between gap-3 bg-white">
                   <button
                     type="button"
                     onClick={() => setEtape(1)}
-                    className="px-4 py-3 rounded-full text-xs font-bold text-[#063B39]/70 hover:text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1.5"
+                    className="h-10 sm:h-auto px-3 sm:px-4 sm:py-3 rounded-full text-xs font-bold text-[#063B39]/70 hover:text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1.5"
                   >
                     <ArrowLeft className="w-4 h-4" /> Retour
                   </button>
@@ -631,7 +631,7 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                   <button
                     type="button"
                     onClick={() => setEtape(3)}
-                    className="px-5 sm:px-6 py-3 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-glow-terracotta transition-colors"
+                    className="h-10 sm:h-auto px-5 sm:px-6 sm:py-3 rounded-full bg-[#C55D45] hover:bg-[#B04F38] text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-glow-terracotta transition-colors"
                   >
                     {totalArticles === 0 ? 'Passer cette étape' : `Continuer (${totalArticles})`}
                     <ArrowRight className="w-4 h-4" />

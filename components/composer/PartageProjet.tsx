@@ -22,7 +22,8 @@ const dateCourte = (iso: string) => {
 };
 
 /** Bouton « Partager » du plan, et fenêtre de partage avec l'historique des versions */
-export const PartageProjet: React.FC<PartageProps & { articles: ArticleProjet[] }> = ({ versions, creerLien, onRestaurer, articles }) => {
+/** icone : bouton rond sans texte (barre du plan sur téléphone) */
+export const PartageProjet: React.FC<PartageProps & { articles: ArticleProjet[]; icone?: boolean }> = ({ versions, creerLien, onRestaurer, articles, icone }) => {
   const [ouvert, setOuvert] = useState(false);
   const [auteur, setAuteur] = useState('');
   const [note, setNote] = useState('');
@@ -103,13 +104,24 @@ export const PartageProjet: React.FC<PartageProps & { articles: ArticleProjet[] 
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOuvert(true)}
-        className="px-3 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold shadow-sm hover:bg-[#063B39]/90 flex items-center gap-1"
-      >
-        <Share2 className="w-3 h-3" /> Partager{versions.length > 0 && <span className="opacity-70">· V{derniere.n}</span>}
-      </button>
+      {icone ? (
+        <button type="button" onClick={() => setOuvert(true)} aria-label={versions.length > 0 ? `Partager (version ${derniere.n})` : 'Partager'} title="Partager" className="group w-11 h-11 flex items-center justify-center">
+          <span className="relative w-10 h-10 rounded-full bg-[#063B39] text-white shadow-sm flex items-center justify-center group-active:bg-[#063B39]/90">
+            <Share2 className="w-4 h-4" />
+            {versions.length > 0 && (
+              <span className="absolute -top-1 -right-1 px-1 min-w-[18px] h-[18px] rounded-full bg-white text-[#063B39] border border-black/10 text-[9px] font-extrabold flex items-center justify-center">V{derniere.n}</span>
+            )}
+          </span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOuvert(true)}
+          className="px-3 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold shadow-sm hover:bg-[#063B39]/90 flex items-center gap-1"
+        >
+          <Share2 className="w-3 h-3" /> Partager{versions.length > 0 && <span className="opacity-70">· V{derniere.n}</span>}
+        </button>
+      )}
 
       {ouvert && (
         <div

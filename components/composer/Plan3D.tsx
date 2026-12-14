@@ -645,9 +645,9 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
         <span className={`absolute left-3 z-10 bottom-11 sm:bottom-auto sm:top-[7.25rem] px-2.5 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold pointer-events-none`}>{titreNiveau}</span>
       )}
       {/* zoom, rotation de la vue et choix du niveau */}
-      <div className="absolute right-2 bottom-2 lg:bottom-14 z-10 flex flex-col items-end gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="absolute right-1.5 bottom-1.5 sm:right-2 sm:bottom-2 lg:bottom-14 z-10 flex flex-row-reverse sm:flex-col items-end gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
         {choixNiveaux}
-        <div className={`${compact ? 'hidden sm:flex' : 'flex'} items-center gap-0.5 p-0.5 rounded-full bg-white/95 border border-black/10 shadow-sm`}>
+        <div className={`${compact ? 'hidden sm:flex' : 'flex'} flex-col sm:flex-row items-center gap-0.5 p-0.5 rounded-full bg-white/85 sm:bg-white/95 max-sm:backdrop-blur-sm border border-black/10 shadow-sm`}>
           <button type="button" onClick={() => zoomer(1 / 1.4)} disabled={camera.z <= 1.001} className="w-8 h-8 rounded-full text-[#063B39] hover:bg-[#FAF8F5] disabled:opacity-30 flex items-center justify-center" aria-label="Dézoomer">
             <Minus className="w-4 h-4" />
           </button>
@@ -662,7 +662,7 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
           <button
             type="button"
             onClick={() => setPhi((a) => angle(a + 90))}
-            className="h-8 pl-2 pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1 text-[11px] font-bold"
+            className="w-8 sm:w-auto h-8 sm:pl-2 sm:pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center justify-center gap-1 text-[11px] font-bold"
             aria-label="Faire pivoter la vue d'un quart de tour"
           >
             <RefreshCw className="w-3.5 h-3.5" /> <span className={compact ? 'hidden' : 'hidden sm:inline'}>Pivoter</span>
@@ -671,7 +671,7 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
             <button
               type="button"
               onClick={onAgrandir}
-              className="h-8 pl-2 pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1 text-[11px] font-bold"
+              className="w-8 sm:w-auto h-8 sm:pl-2 sm:pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center justify-center gap-1 text-[11px] font-bold"
               aria-label={agrandi ? 'Réduire le plan' : 'Agrandir le plan'}
             >
               {agrandi ? <Shrink className="w-3.5 h-3.5" /> : <Expand className="w-3.5 h-3.5" />}
