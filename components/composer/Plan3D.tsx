@@ -1,7 +1,7 @@
 'use client';
 
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RotateCw, Pencil, X, Plus, Minus, Maximize2, RefreshCw, Expand, Shrink } from 'lucide-react';
+import { RotateCw, Pencil, Trash2, X, Plus, Minus, Maximize2, RefreshCw, Expand, Shrink } from 'lucide-react';
 import { trierEnCouches, formes, cadre, proj, versSol, poser, Forme, Prim, Vue3D } from '@/lib/iso3d';
 import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, fondPour, centreLogement, placerEtiquette, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
 import { modele } from '@/lib/modeles3d';
@@ -76,6 +76,8 @@ interface Plan3DProps {
   onSelect?: (uid: string) => void;
   /** Un meuble a été déplacé ou tourné à la main (meubles : disposition affichée avant le déplacement) */
   onDeplacer?: (m: MeubleScene, piece: string, pose: PoseManuelle, meubles: MeubleScene[]) => void;
+  /** Supprime un exemplaire de meuble du projet */
+  onSupprimer?: (m: MeubleScene) => void;
   onMessage?: (texte: string) => void;
   /** Plan affiché en grand (plein cadre) */
   agrandi?: boolean;
@@ -93,7 +95,7 @@ interface VueNiveauProps extends Plan3DProps {
 }
 
 /** Vue 3D d'un niveau du logement, meublé avec les articles du projet. Les meubles posés au sol se déplacent à la main. */
-const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onMessage, agrandi, onAgrandir, className, choixNiveaux, titreNiveau, compact }) => {
+const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onSupprimer, onMessage, agrandi, onAgrandir, className, choixNiveaux, titreNiveau, compact }) => {
   // point de vue : on fait tourner le logement en le faisant glisser (phi en degrés, 45 = vue d'origine)
   const [phi, setPhi] = useState(45);
   const centre = useMemo(() => centreLogement(pieces), [pieces]);
@@ -594,6 +596,19 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
           <button type="button" onClick={() => onSelect?.(selectionne.uid)} className="h-8 px-2.5 rounded-full text-[11px] font-bold text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1" aria-label="Modifier ce meuble">
             <Pencil className="w-3.5 h-3.5" /> Modifier
           </button>
+          {onSupprimer && (
+            <button
+              type="button"
+              onClick={() => {
+                onSupprimer(selectionne);
+                setSelection(null);
+              }}
+              className="h-8 px-2.5 rounded-full text-[11px] font-bold text-red-600 hover:bg-red-50 flex items-center gap-1"
+              aria-label="Supprimer ce meuble"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Supprimer
+            </button>
+          )}
           <button type="button" onClick={() => setSelection(null)} className="w-8 h-8 rounded-full text-[#063B39]/50 hover:text-[#063B39] hover:bg-[#FAF8F5] flex items-center justify-center" aria-label="Fermer">
             <X className="w-3.5 h-3.5" />
           </button>

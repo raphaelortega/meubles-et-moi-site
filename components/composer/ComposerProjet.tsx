@@ -147,6 +147,18 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
     setBrouillon(null);
   };
 
+  /** Supprime l'exemplaire choisi sur le plan (les autres exemplaires gardent leur place) */
+  const supprimerExemplaire = (m: MeubleScene) => {
+    const a = articles.find((k) => k.uid === m.uid);
+    if (!a) return;
+    if (a.quantite <= 1) onChange(articles.filter((k) => k.uid !== m.uid));
+    else {
+      const poses = a.poses ? a.poses.filter((_, k) => k !== m.k) : undefined;
+      onChange(articles.map((k) => (k.uid === m.uid ? { ...k, quantite: k.quantite - 1, poses } : k)));
+    }
+    signaler([], `${MEUBLE_PAR_ID[a.meubleId]?.nom ?? 'Meuble'} supprimé`);
+  };
+
   const changerQuantite = (uid: string, delta: number) => {
     onChange(articles.map((a) => (a.uid === uid ? { ...a, quantite: Math.max(1, Math.min(20, a.quantite + delta)) } : a)));
   };
@@ -234,6 +246,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
           surbrillance={surbrillance}
           onSelect={ouvrirExistant}
           onDeplacer={deplacer}
+          onSupprimer={supprimerExemplaire}
           onMessage={(t) => signaler([], t)}
           agrandi={agrandi}
           onAgrandir={() => setAgrandi((v) => !v)}
