@@ -527,6 +527,12 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                         glisseCatalogue.id = m.id;
                         e.dataTransfer.effectAllowed = 'copy';
                         e.dataTransfer.setData('text/plain', m.id);
+                        // sous la souris, seulement le dessin du meuble (pas toute la carte)
+                        const dessin = e.currentTarget.querySelector('svg');
+                        if (dessin) {
+                          const r = dessin.getBoundingClientRect();
+                          e.dataTransfer.setDragImage(dessin, r.width / 2, r.height);
+                        }
                       }}
                       onDragEnd={() => {
                         glisseCatalogue.id = null;
