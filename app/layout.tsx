@@ -9,11 +9,11 @@ import { FAQS } from '@/data/faq';
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.meubles-et-moi.fr'),
   title: {
-    default: 'Meubles&moi | Aménagement clé en main et mobilier écoresponsable',
+    default: 'Meubles&moi Lyon : Ameublement clé en main pour location meublée',
     template: '%s | Meubles&moi',
   },
   description:
-    'Aménagement intérieur clé en main & mobilier de seconde main reconditionné. Livraison et montage soignés inclus pour particuliers et professionnels.',
+    "Service d'ameublement clé en main à Lyon pour propriétaires bailleurs (LMNP, colocation, LCD). Étude sur plan en visio, mobilier de seconde main de qualité, livraison, montage, évacuation des cartons et inventaire décret 2015 inclus.",
   authors: [{ name: 'Meubles&moi', url: 'https://www.meubles-et-moi.fr' }],
   creator: 'Meubles&moi',
   publisher: 'Meubles&moi',
@@ -26,9 +26,9 @@ export const metadata: Metadata = {
     canonical: '/',
   },
   openGraph: {
-    title: 'Meubles&moi | Aménagement clé en main et mobilier écoresponsable',
+    title: 'Meubles&moi Lyon : Ameublement clé en main pour location meublée',
     description:
-      'Aménagement intérieur clé en main & mobilier de seconde main reconditionné. Livraison et montage soignés inclus pour particuliers et professionnels.',
+      "Service d'ameublement clé en main à Lyon pour propriétaires bailleurs (LMNP, colocation, LCD). Étude sur plan en visio, mobilier de seconde main de qualité, livraison, montage, évacuation des cartons et inventaire décret 2015 inclus.",
     url: 'https://www.meubles-et-moi.fr',
     siteName: 'Meubles&moi',
     locale: 'fr_FR',
@@ -44,9 +44,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Meubles&moi | Aménagement clé en main et mobilier écoresponsable',
+    title: 'Meubles&moi Lyon : Ameublement clé en main pour location meublée',
     description:
-      'Aménagement intérieur clé en main & mobilier de seconde main reconditionné. Livraison et montage soignés inclus.',
+      "Service d'ameublement clé en main à Lyon pour propriétaires bailleurs (LMNP, colocation, LCD). Étude sur plan en visio, mobilier de seconde main de qualité, livraison, montage, évacuation des cartons et inventaire décret 2015 inclus.",
     images: ['/images/hero-appartement.jpg'],
   },
   robots: {

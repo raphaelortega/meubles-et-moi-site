@@ -14,12 +14,12 @@ export const Method: React.FC<MethodProps> = ({ onOpenEstimate }) => {
       num: '01',
       title: 'Échange sur vos besoins',
       subtitle: 'Surface, style & budget',
-      desc: 'En quelques clics ou par téléphone, nous précisons vos attentes : type de bien, surface, ambiance déco souhaitée (vintage chaleureux, minimaliste scandinave, contemporain) et date clé.',
+      desc: 'En visio et sur la base de vos plans ou photos, nous cadrons votre projet : typologie du bien, cible locataire (étudiant, colocation, actif, courte durée), ambiance souhaitée et délai de mise en location.',
       icon: MessageSquareText,
       tag: '10 min • Sans engagement',
       color: 'text-[#063B39] bg-[#063B39]/5',
       accent: 'border-[#063B39]/10',
-      bullets: ['Conseil aménagement personnalisé', 'Respect strict de votre budget', 'Accompagnement dédié à Lyon']
+      bullets: ['Étude d’aménagement sur plan en visio', 'Respect strict de votre budget', 'Accompagnement dédié à Lyon']
     },
     {
       num: '02',
@@ -41,7 +41,7 @@ export const Method: React.FC<MethodProps> = ({ onOpenEstimate }) => {
       tag: 'Installé en général sous 48 h après remise des clés',
       color: 'text-emerald-700 bg-emerald-500/10',
       accent: 'border-emerald-500/20',
-      bullets: ['Livraison à l’étage & montage complet', 'Zéro carton, espace propre et impeccable', 'Prêt à habiter ou à louer']
+      bullets: ['Livraison à l’étage & montage complet', 'Zéro carton, espace propre et impeccable', 'Prêt à louer']
     }
   ];
 
@@ -68,7 +68,7 @@ export const Method: React.FC<MethodProps> = ({ onOpenEstimate }) => {
   };
 
   return (
-    <section id="methode" className="py-20 md:py-32 relative">
+    <section id="methode" className="pt-14 pb-20 md:pt-20 md:pb-32 relative">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* En-tête de section */}

@@ -13,41 +13,41 @@ export const Pillars: React.FC<PillarsProps> = ({ onOpenEstimate }) => {
   const pillars = [
     {
       id: 'economique',
-      category: '01 • Budget optimisé',
-      title: 'Économique',
-      desc: 'Des économies massives par rapport au neuf sans rogner sur le style.',
-      details: 'Nous dénichons des meubles de qualité, robustes et actuels, à un tarif bien inférieur aux grandes enseignes. Un aménagement complet et soigné sans exploser votre enveloppe.',
+      category: '01 • Sur-mesure',
+      title: 'Adapté à votre bien et votre locataire',
+      desc: 'Fini les packs catalogues impersonnels qui ressemblent à toutes les autres annonces.',
+      details: 'Nous composons un intérieur harmonieux et chaleureux pensé selon votre plan et votre cible locataire pour déclencher le coup de cœur.',
       stat: 'Moins cher',
       statLabel: 'que l’équivalent neuf',
       icon: PiggyBank,
       badgeColor: 'bg-[#C55D45]/10 text-[#C55D45]',
-      highlights: ['Bois massifs & finitions durables', 'Facture détaillée pour votre comptable', 'Meilleur rapport style/prix'],
+      highlights: ['Étude personnalisée sur plan en visio', 'Ambiance adaptée à votre cible', 'Valorisation du loyer'],
     },
     {
       id: 'ecoresponsable',
-      category: '02 • Impact circulaire',
-      title: 'Écoresponsable',
-      desc: 'Sourcing seconde main et déstockage pour réduire l\'empreinte carbone et revaloriser le mobilier.',
-      details: 'Chaque pièce a déjà son histoire. Nous sélectionnons du mobilier directement en bon état d’usage pour éviter la surproduction.',
+      category: '02 • Seconde main de qualité',
+      title: 'Du mobilier robuste avec du cachet',
+      desc: 'À budget égal, nous sélectionnons des pièces de seconde main durables et soignées plutôt que du mobilier neuf en kit bas de gamme.',
+      details: 'Une démarche circulaire qui donne de la personnalité à votre logement.',
       statPrefix: 'Plus de',
       stat: totalToutesRealisationsTonnes(),
       statLabel: `de CO₂e évitées sur nos ${nombreRealisationsCo2()} réalisations`,
       statHref: '/methode-co2',
       icon: Leaf,
       badgeColor: 'bg-emerald-500/10 text-emerald-700',
-      highlights: ['Réemploi de meubles qui existent déjà', 'Mobilier sélectionné en bon état', 'Circuit court à Lyon'],
+      highlights: ['Pièces contrôlées en excellent état', 'Bois massif et finitions durables', `Plus de ${totalToutesRealisationsTonnes()} de CO₂e évitées`],
     },
     {
       id: 'zero-effort',
-      category: '03 • Sérénité absolue',
-      title: 'Zéro effort',
-      desc: 'Sélection, transport, montage et agencement complet. Vous récupérez juste les clés.',
-      details: 'Fini le marathon des magasins et les notices de montage suédoises. Nous gérons tout de A à Z : devis sous 24 h, installation en général en moins de 48 h après la remise des clés.',
+      category: '03 • Zéro gestion',
+      title: 'Tout inclus, prêt à louer',
+      desc: 'Nous gérons tout de A à Z : sourcing, livraison à l’étage, montage complet, évacuation de tous les cartons et remise de l’inventaire conforme au décret n° 2015-981.',
+      details: 'Vous n’avez plus qu’à signer le bail.',
       stat: '48h',
       statLabel: 'en général pour installer, après remise des clés',
       icon: KeyRound,
       badgeColor: 'bg-[#063B39]/10 text-[#063B39]',
-      highlights: ['Zéro carton, zéro tournevis', 'Mobilier installé & espace propre', 'Prêt à habiter ou à louer'],
+      highlights: ['Zéro carton, zéro tournevis', 'Inventaire légal décret 2015 inclus', 'Facture détaillée pour votre comptable'],
     },
   ];
 
@@ -74,7 +74,7 @@ export const Pillars: React.FC<PillarsProps> = ({ onOpenEstimate }) => {
   };
 
   return (
-    <section id="promesse" className="py-20 md:py-32 relative">
+    <section id="promesse" className="pt-20 pb-10 md:pt-32 md:pb-14 relative">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* En-tête de section épuré */}
@@ -89,10 +89,10 @@ export const Pillars: React.FC<PillarsProps> = ({ onOpenEstimate }) => {
             Pourquoi choisir Meubles&moi
           </span>
           <h2 className="font-display text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#063B39] tracking-tight leading-tight">
-            Le bon goût n’a plus besoin de coûter cher ou d’abîmer la planète.
+            Le clé en main sur-mesure, sans les contraintes des packs catalogues.
           </h2>
           <p className="text-base sm:text-lg text-[#063B39]/70 mt-4 leading-relaxed font-normal">
-            Une formule pensée pour les propriétaires exigeants et les citadins modernes qui veulent une solution radicalement plus simple.
+            Une formule pensée pour les propriétaires investisseurs qui veulent louer vite, sans y passer leurs week-ends.
           </p>
         </motion.div>
 

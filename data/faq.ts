@@ -13,7 +13,7 @@ export const FAQS: FAQItem[] = [
     theme: 'Aménagement clé en main',
     question: 'En quoi consiste votre service d’aménagement d’appartement clé en main ?',
     answer:
-      'Notre service d’aménagement d’appartement clé en main prend en charge l’intégralité de votre projet pour vous libérer de toute charge mentale. Dès l’analyse de vos besoins (surface, style souhaité, contraintes d’espace et budget), nous élaborons une sélection cohérente et harmonieuse de mobilier reconditionné de seconde main. Nous gérons ensuite toute la chaîne logistique : transport, livraison à l’étage, assemblage et montage complet sur place. Vous retrouvez un logement immédiatement fonctionnel, soigné et prêt à vivre ou à louer, sans avoir à porter le moindre meuble ni manipuler un tournevis.',
+      'Notre service d’aménagement d’appartement clé en main prend en charge l’intégralité de votre projet pour vous libérer de toute charge mentale. Dès l’analyse de vos besoins (surface, style souhaité, contraintes d’espace et budget), nous élaborons une sélection cohérente et harmonieuse de mobilier reconditionné de seconde main. Nous gérons ensuite toute la chaîne logistique : transport, livraison à l’étage, assemblage et montage complet sur place. Vous retrouvez un logement immédiatement fonctionnel, soigné et prêt à louer, sans avoir à porter le moindre meuble ni manipuler un tournevis.',
   },
   {
     theme: 'Mobilier reconditionné seconde main',
@@ -30,6 +30,6 @@ export const FAQS: FAQItem[] = [
     theme: 'Investissement & Fiscalité LMNP',
     question: 'Votre service d’ameublement clé en main est-il compatible avec la fiscalité LMNP ?',
     answer:
-      'Oui. Sur demande, nous meublons au minimum légal de la location meublée (décret n° 2015-981). Dans certains cas, le LMNP au réel peut permettre de ramener le résultat imposable proche de 0 grâce aux amortissements. La validation doit être faite avec un expert-comptable selon votre situation. Nous vous remettons une facture détaillée pour votre comptable.',
+      'Oui. Nos prestations de location meublée incluent par défaut la conformité au décret n° 2015-981 (mobilier minimum obligatoire) et la remise de l’inventaire du mobilier. Dans certains cas, le LMNP au réel peut permettre de ramener le résultat imposable proche de 0 grâce aux amortissements. La validation doit être faite avec un expert-comptable selon votre situation. Nous vous remettons une facture détaillée pour votre comptable.',
   },
 ];
