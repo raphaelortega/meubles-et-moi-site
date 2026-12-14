@@ -52,7 +52,11 @@ const passage = (mur: Cote, centre: number, largeur: number): Ouverture => ({ mu
 const entree = (mur: Cote, centre: number): Ouverture => ({ mur, centre, largeur: 0.9, type: 'entree' });
 const avec = (p: Piece3D, ...ouvertures: Ouverture[]): Piece3D => ({ ...p, ouvertures });
 
-export function planLogement(typeLogement: string): Piece3D[] {
+/** Types de bien du formulaire (Studio, T1…T5) vers les plans types ci-dessous ; les anciens libellés restent acceptés */
+const PLAN_DU_TYPE: Record<string, string> = { T1: 'Studio / T1', T3: 'T3 / T3 bis', T5: 'T4 bis / T5' };
+
+export function planLogement(type: string): Piece3D[] {
+  const typeLogement = PLAN_DU_TYPE[type] ?? type;
   if (typeLogement === 'Studio' || typeLogement === 'Studio / T1') {
     return [
       P('piece-principale', 'studio', 'Pièce principale', 0, 0, 6.2, 5, [{ mur: 'nord', centre: 2.45, largeur: 1.2 }, { mur: 'ouest', centre: 3.6, largeur: 1.2 }]),

@@ -65,6 +65,24 @@ export async function lienDuProjet(projet: ProjetPartage): Promise<string> {
 /** Lien vers la simulation 3D à partir d'un code déjà calculé */
 export const lienDuCode = (origine: string, code: string) => `${origine}/#${ANCRE}${code}`;
 
+/** Lien court vers la fiche projet (tableau des meubles, photos, bouton vers la 3D),
+ *  ou le lien long de la 3D si la fiche n'a pas pu être enregistrée */
+export async function lienFicheOuProjet(code: string): Promise<{ lien: string; fiche: boolean }> {
+  const origine = window.location.origin;
+  try {
+    const r = await fetch('/api/fiche', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const d = (await r.json().catch(() => ({}))) as { id?: string };
+    if (r.ok && d.id) return { lien: `${origine}/fiche/${d.id}`, fiche: true };
+  } catch {
+    // stockage injoignable : lien long
+  }
+  return { lien: lienDuCode(origine, code), fiche: false };
+}
+
 /** Projet contenu dans l'ancre de l'adresse, ou null */
 export async function lireProjetDeLAdresse(ancre: string): Promise<ProjetPartage | null> {
   const i = ancre.indexOf(ANCRE);
