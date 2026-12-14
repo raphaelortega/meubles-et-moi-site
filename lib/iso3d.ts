@@ -19,15 +19,33 @@ const COS = Math.cos(Math.PI / 6);
 const SIN = 0.5;
 export const ECHELLE = 40; // pixels SVG par mètre
 
-export function proj(x: number, y: number, z: number): [number, number] {
-  return [(x - y) * COS * ECHELLE, ((x + y) * SIN - z) * ECHELLE];
+/**
+ * Point de vue : phi est l'angle (en degrés) de la direction où se trouve l'observateur, vue de dessus
+ * (45 = depuis le sud-est, la vue isométrique d'origine) ; la scène tourne autour du point (ox, oy).
+ */
+export interface Vue3D { phi: number; ox: number; oy: number }
+export const VUE_ISO: Vue3D = { phi: 45, ox: 0, oy: 0 };
+
+const KX = Math.SQRT2 * COS * ECHELLE;
+const KY = Math.SQRT2 * SIN * ECHELLE;
+const trigo = (v: Vue3D) => {
+  const r = (v.phi * Math.PI) / 180;
+  return { c: Math.cos(r), s: Math.sin(r) };
+};
+
+export function proj(x: number, y: number, z: number, v: Vue3D = VUE_ISO): [number, number] {
+  const { c, s } = trigo(v);
+  const X = x - v.ox;
+  const Y = y - v.oy;
+  return [(X * s - Y * c) * KX, (X * c + Y * s) * KY - z * ECHELLE];
 }
 
 /** Point du sol (z = 0) qui se projette en (sx, sy) : inverse de proj */
-export function versSol(sx: number, sy: number): [number, number] {
-  const a = sx / (COS * ECHELLE); // x − y
-  const b = sy / (SIN * ECHELLE); // x + y
-  return [(a + b) / 2, (b - a) / 2];
+export function versSol(sx: number, sy: number, v: Vue3D = VUE_ISO): [number, number] {
+  const { c, s } = trigo(v);
+  const a = sx / KX; // X·s − Y·c
+  const b = sy / KY; // X·c + Y·s
+  return [a * s + b * c + v.ox, -a * c + b * s + v.oy];
 }
 
 // ---------------------------------------------------------------------------
@@ -93,40 +111,47 @@ function boite(p: Prim): Boite {
   return { x0: p.x - p.r, x1: p.x + p.r, y0: p.y - p.r, y1: p.y + p.r, z0: p.z - p.r, z1: p.z + p.r };
 }
 
-// Contour à l'écran d'un volume : un hexagone, décrit par ses intervalles sur trois axes
-// (x - y, x - z, y - z). Deux contours se chevauchent si et seulement si les trois intervalles se chevauchent.
-interface Ecran { h0: number; h1: number; u0: number; u1: number; v0: number; v1: number }
+/** Rectangle occupé à l'écran par un volume */
+interface Ecran { x0: number; x1: number; y0: number; y1: number }
 
-function ecran(b: Boite): Ecran {
-  return { h0: b.x0 - b.y1, h1: b.x1 - b.y0, u0: b.x0 - b.z1, u1: b.x1 - b.z0, v0: b.y0 - b.z1, v1: b.y1 - b.z0 };
+function ecran(b: Boite, v: Vue3D): Ecran {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [b.z0, b.z1]) {
+    const [a, c] = proj(x, y, z, v);
+    if (a < x0) x0 = a; if (a > x1) x1 = a; if (c < y0) y0 = c; if (c > y1) y1 = c;
+  }
+  return { x0, x1, y0, y1 };
 }
 
-const TOL = 0.002;
-const chevauche = (a: Ecran, b: Ecran) =>
-  a.h0 < b.h1 - TOL && b.h0 < a.h1 - TOL && a.u0 < b.u1 - TOL && b.u0 < a.u1 - TOL && a.v0 < b.v1 - TOL && b.v0 < a.v1 - TOL;
+const TOL = 0.1; // pixels
+const chevauche = (a: Ecran, b: Ecran) => a.x0 < b.x1 - TOL && b.x0 < a.x1 - TOL && a.y0 < b.y1 - TOL && b.y0 < a.y1 - TOL;
 
 const EPS = 0.001;
 // Objet plat posé au sol (tapis) : toujours dessiné sous les meubles
 const plat = (b: Boite) => b.z1 - b.z0 <= 0.025 && b.z0 >= -0.001 && b.z0 <= 0.02;
 
-function derriere(a: Boite, b: Boite): boolean {
+/** a est-il derrière b ? (séparés le long d'un axe, a du côté opposé à l'observateur) */
+function derriere(a: Boite, b: Boite, c: number, s: number): boolean {
   if (plat(a) && !plat(b) && b.z0 >= -0.001) return true;
-  return a.x1 <= b.x0 + EPS || a.y1 <= b.y0 + EPS || a.z1 <= b.z0 + EPS;
+  const enX = c >= 0 ? a.x1 <= b.x0 + EPS : a.x0 >= b.x1 - EPS;
+  const enY = s >= 0 ? a.y1 <= b.y0 + EPS : a.y0 >= b.y1 - EPS;
+  return enX || enY || a.z1 <= b.z0 + EPS;
 }
 
-export function trier(prims: Prim[]): Prim[] {
+export function trier(prims: Prim[], v: Vue3D = VUE_ISO): Prim[] {
   const n = prims.length;
+  const { c, s } = trigo(v);
   const b = prims.map(boite);
-  const e = b.map(ecran);
-  const prof = b.map((q) => (q.x0 + q.x1) / 2 + (q.y0 + q.y1) / 2 + (q.z0 + q.z1) / 4);
+  const e = b.map((q) => ecran(q, v));
+  const prof = b.map((q) => Math.SQRT2 * (((q.x0 + q.x1) / 2) * c + ((q.y0 + q.y1) / 2) * s) + (q.z0 + q.z1) / 4);
   const suivants: number[][] = Array.from({ length: n }, () => []);
   const entrants = new Array<number>(n).fill(0);
 
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       if (!chevauche(e[i], e[j])) continue;
-      const ij = derriere(b[i], b[j]);
-      const ji = derriere(b[j], b[i]);
+      const ij = derriere(b[i], b[j], c, s);
+      const ji = derriere(b[j], b[i], c, s);
       let avant: number;
       let apres: number;
       if (ij && !ji) [avant, apres] = [i, j];
@@ -165,26 +190,29 @@ export type Forme =
   | { t: 'path'; d: string; fill: string; uid?: string; opacite?: number }
   | { t: 'ellipse'; cx: number; cy: number; rx: number; ry: number; fill: string; uid?: string; opacite?: number };
 
-const pt = (x: number, y: number, z: number) => {
-  const [a, b] = proj(x, y, z);
-  return `${a.toFixed(1)},${b.toFixed(1)}`;
-};
-
-export function formes(primsTries: Prim[]): Forme[] {
+export function formes(primsTries: Prim[], v: Vue3D = VUE_ISO): Forme[] {
   const out: Forme[] = [];
+  const pt = (x: number, y: number, z: number) => {
+    const [a, b] = proj(x, y, z, v);
+    return `${a.toFixed(1)},${b.toFixed(1)}`;
+  };
+  const { c: cv, s: sv } = trigo(v);
   for (const p of primsTries) {
     const uid = p.uid;
     if (p.k === 'box') {
       const { x, y, z, w, d, h, c } = p;
       const opacite = p.op;
       if (h > 0.0005) {
-        out.push({ t: 'poly', uid, opacite, fill: assombrir(c, 0.06), points: [pt(x, y + d, z), pt(x + w, y + d, z), pt(x + w, y + d, z + h), pt(x, y + d, z + h)].join(' ') });
-        out.push({ t: 'poly', uid, opacite, fill: assombrir(c, 0.2), points: [pt(x + w, y, z), pt(x + w, y + d, z), pt(x + w, y + d, z + h), pt(x + w, y, z + h)].join(' ') });
+        // faces tournées vers l'observateur : sud ou nord, est ou ouest (éclairage fixe)
+        const fy = sv >= 0 ? y + d : y;
+        const fx = cv >= 0 ? x + w : x;
+        out.push({ t: 'poly', uid, opacite, fill: assombrir(c, sv >= 0 ? 0.06 : 0.14), points: [pt(x, fy, z), pt(x + w, fy, z), pt(x + w, fy, z + h), pt(x, fy, z + h)].join(' ') });
+        out.push({ t: 'poly', uid, opacite, fill: assombrir(c, cv >= 0 ? 0.2 : 0.1), points: [pt(fx, y, z), pt(fx, y + d, z), pt(fx, y + d, z + h), pt(fx, y, z + h)].join(' ') });
       }
       out.push({ t: 'poly', uid, opacite, fill: eclaircir(c, 0.1), points: [pt(x, y, z + h), pt(x + w, y, z + h), pt(x + w, y + d, z + h), pt(x, y + d, z + h)].join(' ') });
     } else if (p.k === 'cyl') {
-      const [hx, hy] = proj(p.x, p.y, p.z + p.h);
-      const [, by] = proj(p.x, p.y, p.z);
+      const [hx, hy] = proj(p.x, p.y, p.z + p.h, v);
+      const [, by] = proj(p.x, p.y, p.z, v);
       const rx = p.r * Math.SQRT2 * COS * ECHELLE;
       const ry = p.r * Math.SQRT2 * SIN * ECHELLE;
       out.push({
@@ -195,7 +223,7 @@ export function formes(primsTries: Prim[]): Forme[] {
       });
       out.push({ t: 'ellipse', uid, cx: hx, cy: hy, rx, ry, fill: eclaircir(p.c, 0.08) });
     } else {
-      const [cx, cy] = proj(p.x, p.y, p.z);
+      const [cx, cy] = proj(p.x, p.y, p.z, v);
       const r = p.r * ECHELLE;
       out.push({ t: 'ellipse', uid, cx, cy, rx: r, ry: r, fill: p.c });
       out.push({ t: 'ellipse', uid, cx: cx - r * 0.3, cy: cy - r * 0.32, rx: r * 0.45, ry: r * 0.4, fill: '#ffffff', opacite: 0.22 });
@@ -205,12 +233,12 @@ export function formes(primsTries: Prim[]): Forme[] {
 }
 
 /** Cadre (viewBox) qui englobe tous les volumes */
-export function cadre(prims: Prim[], marge = 12): { x: number; y: number; w: number; h: number } {
+export function cadre(prims: Prim[], marge = 12, v: Vue3D = VUE_ISO): { x: number; y: number; w: number; h: number } {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const p of prims) {
     const b = boite(p);
-    for (const [x, y, z] of [[b.x0, b.y1, b.z0], [b.x1, b.y0, b.z0], [b.x0, b.y0, b.z1], [b.x1, b.y1, b.z0]]) {
-      const [sx, sy] = proj(x, y, z);
+    for (const [x, y, z] of [[b.x0, b.y0, b.z0], [b.x1, b.y0, b.z0], [b.x0, b.y1, b.z0], [b.x1, b.y1, b.z0], [b.x0, b.y0, b.z1], [b.x1, b.y0, b.z1], [b.x0, b.y1, b.z1], [b.x1, b.y1, b.z1]]) {
+      const [sx, sy] = proj(x, y, z, v);
       x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
     }
   }

@@ -300,7 +300,7 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
         )}
         <p className="hidden lg:block absolute bottom-3 left-4 right-4 text-[11px] text-[#063B39]/55 leading-snug pointer-events-none">
           Dessin indicatif. Vos meubles sont ensuite chinés en seconde main au plus près de vos choix : ils seront forcément un peu différents.
-          Faites glisser un meuble pour le déplacer, cliquez dessus pour le tourner ou le modifier. Zoomez avec + et −, et pivotez la vue.
+          Faites glisser un meuble pour le déplacer, cliquez dessus pour le tourner ou le modifier. Faites glisser le sol ou le fond pour tourner autour du logement, zoomez avec + et −.
         </p>
       </div>
 

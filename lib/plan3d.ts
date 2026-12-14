@@ -1,7 +1,7 @@
 // Plan 3D de l'appartement : pièces selon le type de logement, puis placement automatique
 // des meubles choisis dans le configurateur (components/composer/).
 // L'aménagement est une illustration : il ne montre pas les meubles réels qui seront chinés.
-import { Prim, box, cyl, vitre, poser, Rotation, proj } from './iso3d';
+import { Prim, box, cyl, vitre, poser, Rotation, proj, Vue3D } from './iso3d';
 import { modele, Modele } from './modeles3d';
 import { MEUBLE_PAR_ID, ZoneId, teinte } from '@/data/catalogue';
 
@@ -665,11 +665,9 @@ export interface MeubleScene {
 export interface Obstacle { x0: number; y0: number; x1: number; y1: number; h: number; cle?: string; repas?: Repas }
 
 export interface Scene {
-  /** Repère de la vue (rotation) dans lequel les volumes sont donnés */
-  repere: Repere;
   prims: Prim[];
   /** titre : nom d'un niveau (logement sur plusieurs niveaux) */
-  etiquettes: { nom: string; x: number; y: number; titre?: boolean }[];
+  etiquettes: { nom: string; x0: number; y0: number; x1: number; y1: number; titre?: boolean }[];
   /** Articles du projet qui n'ont pas trouvé de place sur le plan (ou sans dessin) */
   nonDessines: string[];
   /** Meubles déplaçables, et obstacles de chaque pièce */
@@ -887,73 +885,44 @@ function calculerMurs(pieces: Piece3D[], fond: Array<'N' | 'S' | 'E' | 'O'>) {
   return { prims, degagements, surMurExterieur };
 }
 
-export type RotationVue = 0 | 90 | 180 | 270;
-
-/** Repère de la vue : le logement tourné par quarts de tour autour de son emprise (0 = vu depuis le sud-est) */
-export interface Repere {
-  rot: RotationVue;
-  W: number;
-  D: number;
+/** Côtés du logement au fond de la vue (murs dessinés en entier), selon l'angle de vue phi (degrés) */
+export function fondPour(phi: number): Array<'N' | 'S' | 'E' | 'O'> {
+  const r = (phi * Math.PI) / 180;
+  return [Math.sin(r) >= 0 ? 'N' : 'S', Math.cos(r) >= 0 ? 'O' : 'E'];
 }
 
-export function repere(pieces: Piece3D[], rot: RotationVue = 0): Repere {
-  return { rot, W: Math.max(0, ...pieces.map((p) => p.x + p.w)), D: Math.max(0, ...pieces.map((p) => p.y + p.d)) };
+/** Centre de l'emprise du logement : la vue tourne autour */
+export function centreLogement(pieces: Piece3D[]): { ox: number; oy: number } {
+  if (!pieces.length) return { ox: 0, oy: 0 };
+  const x0 = Math.min(...pieces.map((p) => p.x)), x1 = Math.max(...pieces.map((p) => p.x + p.w));
+  const y0 = Math.min(...pieces.map((p) => p.y)), y1 = Math.max(...pieces.map((p) => p.y + p.d));
+  return { ox: (x0 + x1) / 2, oy: (y0 + y1) / 2 };
 }
 
-/** Point du logement → point de la vue tournée */
-export function versVue(r: Repere, x: number, y: number): [number, number] {
-  if (r.rot === 90) return [y, r.W - x];
-  if (r.rot === 180) return [r.W - x, r.D - y];
-  if (r.rot === 270) return [r.D - y, x];
-  return [x, y];
+/** Étiquette d'une pièce (au bord avant, côté observateur) ou titre d'un niveau (au-dessus du bord du fond) */
+export function placerEtiquette(e: Scene['etiquettes'][number], v: Vue3D): [number, number] {
+  const r = (v.phi * Math.PI) / 180;
+  const c = Math.cos(r), sn = Math.sin(r);
+  const cx = (e.x0 + e.x1) / 2, cy = (e.y0 + e.y1) / 2;
+  const demi = (Math.abs(c) * (e.x1 - e.x0) + Math.abs(sn) * (e.y1 - e.y0)) / 2;
+  if (e.titre) return proj(cx - c * (demi + 0.12), cy - sn * (demi + 0.12), HAUTEUR_MUR + 0.9, v);
+  const t = Math.max(0, demi - 0.25);
+  return proj(cx + c * t, cy + sn * t, 0, v);
 }
 
-/** Point de la vue tournée → point du logement */
-export function depuisVue(r: Repere, x: number, y: number): [number, number] {
-  if (r.rot === 90) return [r.W - y, x];
-  if (r.rot === 180) return [r.W - x, r.D - y];
-  if (r.rot === 270) return [y, r.D - x];
-  return [x, y];
-}
-
-/** Volumes du logement → volumes de la vue tournée */
-export const tournerVue = (r: Repere, prims: Prim[]): Prim[] => (r.rot ? poser(prims, r.W, r.D, r.rot, 0, 0) : prims);
-
-/** Projection à l'écran d'un point du logement, dans la vue tournée */
-export const projVue = (r: Repere, x: number, y: number, z: number) => {
-  const [a, b] = versVue(r, x, y);
-  return proj(a, b, z);
-};
-
-/** Rectangle du logement → rectangle de la vue tournée */
-function rectVue(r: Repere, x: number, y: number, w: number, d: number) {
-  const [ax, ay] = versVue(r, x, y);
-  const [bx, by] = versVue(r, x + w, y + d);
-  return { x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by) };
-}
-
-/** Côtés du logement qui sont au fond de la vue (murs dessinés en entier) */
-const FOND: Record<RotationVue, Array<'N' | 'S' | 'E' | 'O'>> = { 0: ['N', 'O'], 90: ['E', 'N'], 180: ['E', 'S'], 270: ['O', 'S'] };
-
-export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], rot: RotationVue = 0): Scene {
+export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], phi = 45): Scene {
   const prims: Prim[] = [];
   const etiquettes: Scene['etiquettes'] = [];
   const nonDessines: string[] = [];
   const meubles: MeubleScene[] = [];
   const obstacles: Scene['obstacles'] = {};
-  const rep = repere(pieces, rot);
-  const fond = FOND[rot];
-  const proche = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  const fond = fondPour(phi);
   // emprise de chaque niveau (les niveaux sont posés côte à côte)
   const niveaux = new Map<number, Piece3D[]>();
   for (const p of pieces) niveaux.set(p.ox ?? 0, [...(niveaux.get(p.ox ?? 0) ?? []), p]);
   const finX = (ox: number) => Math.max(...(niveaux.get(ox) ?? []).map((q) => q.x + q.w));
   const finY = (ox: number) => Math.max(...(niveaux.get(ox) ?? []).map((q) => q.y + q.d));
-  const etiquette = (p: Piece3D) => {
-    const v = rectVue(rep, p.x, p.y, p.w, p.d);
-    const [ex, ey] = proj((v.x0 + v.x1) / 2, v.y1 - 0.2, 0);
-    etiquettes.push({ nom: p.nom, x: ex, y: ey });
-  };
+  const etiquette = (p: Piece3D) => etiquettes.push({ nom: p.nom, x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.d });
   const murs = calculerMurs(pieces, fond);
   prims.push(...murs.prims);
   /** Une fenêtre n'est dessinée que sur un mur extérieur du fond de la vue */
@@ -1027,17 +996,12 @@ export function construireScene(pieces: Piece3D[], articles: ArticleProjet[], ro
     }
     obstacles[p.id] = s.occ.filter((o) => !o.souple || o.cle).map(({ x0, y0, x1, y1, h, cle, repas }) => ({ x0, y0, x1, y1, h, cle, repas }));
   }
-  // la vue tournée, puis le poteau d'angle du fond et le titre de chaque niveau
-  const vus = tournerVue(rep, prims);
+  // titre de chaque niveau
   niveaux.forEach((ps, ox) => {
-    const v = rectVue(rep, ox, 0, finX(ox) - ox, finY(ox));
     const nomNiveau = ps.find((p) => p.nomNiveau)?.nomNiveau;
-    if (niveaux.size > 1 && nomNiveau) {
-      const [tx, ty] = proj((v.x0 + v.x1) / 2, v.y0 - 0.12, HAUTEUR_MUR + 0.9);
-      etiquettes.push({ nom: nomNiveau, x: tx, y: ty, titre: true });
-    }
+    if (niveaux.size > 1 && nomNiveau) etiquettes.push({ nom: nomNiveau, x0: ox, y0: 0, x1: finX(ox), y1: finY(ox), titre: true });
   });
-  return { prims: vus, etiquettes, nonDessines: Array.from(new Set(nonDessines)), meubles, obstacles, repere: rep };
+  return { prims, etiquettes, nonDessines: Array.from(new Set(nonDessines)), meubles, obstacles };
 }
 
 /** La pose d'un meuble dans une pièce est-elle libre (dans la pièce, sans chevaucher les autres, pas devant une fenêtre si haut) ? */

@@ -2,8 +2,8 @@
 
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RotateCw, Pencil, X, Plus, Minus, Maximize2, RefreshCw, Expand, Shrink } from 'lucide-react';
-import { trier, formes, cadre, proj, versSol, poser, Forme, Prim } from '@/lib/iso3d';
-import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, depuisVue, projVue, tournerVue, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Repere, RotationVue, Scene } from '@/lib/plan3d';
+import { trier, formes, cadre, proj, versSol, poser, Forme, Prim, Vue3D } from '@/lib/iso3d';
+import { construireScene, lireCle, MARGE_MUR, poseLibre, poseProche, fondPour, centreLogement, placerEtiquette, ArticleProjet, Piece3D, MeubleScene, PoseManuelle, Scene } from '@/lib/plan3d';
 import { modele } from '@/lib/modeles3d';
 
 const base = (uid?: string) => (uid ? lireCle(uid).uid : undefined);
@@ -47,9 +47,12 @@ const emprise = (m: MeubleScene, rot: number) => (rot === 90 || rot === 270 ? { 
 const arrondir = (v: number) => Math.round(v * 20) / 20; // au 5 cm
 const MARGE = 0.06;
 
-/** Losange du sol (rectangle du logement au sol, projeté dans la vue tournée) */
-const losange = (r: Repere, x: number, y: number, w: number, d: number) =>
-  [projVue(r, x, y, 0), projVue(r, x + w, y, 0), projVue(r, x + w, y + d, 0), projVue(r, x, y + d, 0)].map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ');
+/** Losange du sol (rectangle du logement au sol, projeté selon le point de vue) */
+const losange = (v: Vue3D, x: number, y: number, w: number, d: number) =>
+  [proj(x, y, 0, v), proj(x + w, y, 0, v), proj(x + w, y + d, 0, v), proj(x, y + d, 0, v)].map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ');
+
+/** Angle de vue ramené entre 0 et 360° */
+const angle = (a: number) => ((a % 360) + 360) % 360;
 
 const ZOOM_MAX = 6;
 /** Caméra : zoom et centre du cadrage, en unités SVG */
@@ -82,24 +85,32 @@ interface Plan3DProps {
 
 /** Vue 3D de l'appartement, meublé avec les articles du projet. Les meubles posés au sol se déplacent à la main. */
 export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onMessage, agrandi, onAgrandir, className }) => {
-  const [rotVue, setRotVue] = useState<RotationVue>(0);
-  const scene: Scene = useMemo(() => construireScene(pieces, articles, rotVue), [pieces, articles, rotVue]);
-  const rep = scene.repere;
-  const { liste, vue, nbDessines, deplacables } = useMemo(() => {
+  // point de vue : on fait tourner le logement en le faisant glisser (phi en degrés, 45 = vue d'origine)
+  const [phi, setPhi] = useState(45);
+  const centre = useMemo(() => centreLogement(pieces), [pieces]);
+  const v3: Vue3D = useMemo(() => ({ phi, ...centre }), [phi, centre]);
+  // les murs du fond ne changent qu'en passant d'un quart de vue à l'autre : la scène n'est recalculée qu'à ce moment
+  const fond = fondPour(phi).join('');
+  const scene: Scene = useMemo(() => construireScene(pieces, articles, fond === 'NO' ? 45 : fond === 'NE' ? 135 : fond === 'SE' ? 225 : 315), [pieces, articles, fond]);
+  const { nbDessines, deplacables } = useMemo(() => {
     const uids = new Set(scene.prims.map((p) => base(p.uid)).filter(Boolean));
-    return {
-      liste: formes(trier(scene.prims)),
-      vue: cadre(scene.prims),
-      nbDessines: uids.size,
-      deplacables: new Set(scene.meubles.map((m) => m.cle)),
-    };
+    return { nbDessines: uids.size, deplacables: new Set(scene.meubles.map((m) => m.cle)) };
   }, [scene]);
+  const liste = useMemo(() => formes(trier(scene.prims, v3), v3), [scene, v3]);
+  // cadre commun à tous les angles de vue, pour que le logement ne change pas de taille en tournant
+  const vue = useMemo(() => {
+    const coins: Prim[] = pieces.map((p) => ({ k: 'box', x: p.x - 0.12, y: p.y - 0.12, z: -0.12, w: p.w + 0.24, d: p.d + 0.24, h: 2.72 + 0.9, c: '#000' }));
+    const cadres = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => cadre(coins, 14, { phi: a, ...centre }));
+    const x0 = Math.min(...cadres.map((c) => c.x)), y0 = Math.min(...cadres.map((c) => c.y));
+    const x1 = Math.max(...cadres.map((c) => c.x + c.w)), y1 = Math.max(...cadres.map((c) => c.y + c.h));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }, [pieces, centre]);
   const interactif = Boolean(onDeplacer);
 
   // --- zoom et déplacement de la vue ---
   const [cam, setCam] = useState<Camera | null>(null);
   const camera: Camera = cam ?? { z: 1, cx: vue.x + vue.w / 2, cy: vue.y + vue.h / 2 };
-  useEffect(() => setCam(null), [pieces, rotVue]);
+  useEffect(() => setCam(null), [pieces]);
   const borner = useCallback(
     (c: Camera): Camera | null => {
       const z = Math.min(Math.max(c.z, 1), ZOOM_MAX);
@@ -136,7 +147,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
   );
   const pointeurs = useRef(new Map<number, { x: number; y: number }>());
   const pince = useRef<{ dist: number; z0: number; sx: number; sy: number } | null>(null);
-  const pano = useRef<{ x: number; y: number; cx: number; cy: number; id: number; bouge: boolean } | null>(null);
+  const pano = useRef<{ x: number; y: number; cx: number; cy: number; id: number; bouge: boolean; tourner: boolean; phi0: number } | null>(null);
   const [panoActif, setPanoActif] = useState(false);
 
   // molette : Ctrl + molette (ou pincement du pavé tactile) zoome ; la molette seule déplace la vue quand elle est zoomée
@@ -176,7 +187,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     for (const p of ps) {
       for (const [x, y] of [[p.x, p.y], [p.x + p.w, p.y], [p.x, p.y + p.d], [p.x + p.w, p.y + p.d]]) {
         for (const z of [0, 2.7]) {
-          const [a, b] = projVue(rep, x, y, z);
+          const [a, b] = proj(x, y, z, v3);
           x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b);
         }
       }
@@ -247,6 +258,13 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
   };
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button === 1 || e.button === 2) {
+      // clic droit ou molette enfoncée : déplacer la vue
+      e.preventDefault();
+      svgRef.current?.setPointerCapture(e.pointerId);
+      pano.current = { x: e.clientX, y: e.clientY, cx: camera.cx, cy: camera.cy, id: e.pointerId, bouge: false, tourner: false, phi0: phi };
+      return;
+    }
     if (e.button > 0) return;
     pointeurs.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     svgRef.current?.setPointerCapture(e.pointerId);
@@ -267,11 +285,11 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     const cle = interactif ? (e.target as Element).closest('[data-cle]')?.getAttribute('data-cle') ?? null : null;
     const pt = versSvg(e);
     if (!cle || !pt) {
-      // fond : on fait glisser la vue
-      pano.current = { x: e.clientX, y: e.clientY, cx: camera.cx, cy: camera.cy, id: e.pointerId, bouge: false };
+      // fond : glisser fait tourner le logement (Maj + glisser : déplacer la vue zoomée)
+      pano.current = { x: e.clientX, y: e.clientY, cx: camera.cx, cy: camera.cy, id: e.pointerId, bouge: false, tourner: !e.shiftKey, phi0: phi };
       return;
     }
-    const [solX, solY] = depuisVue(rep, ...versSol(pt[0], pt[1]));
+    const [solX, solY] = versSol(pt[0], pt[1], v3);
     depart.current = { cle, ecranX: e.clientX, ecranY: e.clientY, solX, solY, bouge: false, id: e.pointerId };
   };
 
@@ -292,6 +310,10 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
         pa.bouge = true;
         setPanoActif(true);
       }
+      if (pa.tourner) {
+        setPhi(angle(pa.phi0 + (e.clientX - pa.x) * 0.45));
+        return;
+      }
       const ech = echelleEcran(camera.z);
       if (ech && camera.z > 1.001) setCam(borner({ z: camera.z, cx: pa.cx - (e.clientX - pa.x) * ech.u, cy: pa.cy - (e.clientY - pa.y) * ech.u }));
       return;
@@ -308,7 +330,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
       d.bouge = true;
       setSelection(d.cle);
     }
-    const [sx, sy] = depuisVue(rep, ...versSol(pt[0], pt[1]));
+    const [sx, sy] = versSol(pt[0], pt[1], v3);
     const { fw, fd } = emprise(m, m.rot);
     // position voulue, dans le repère du logement
     const ax = origine.x + m.x + (sx - d.solX);
@@ -386,10 +408,12 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
   };
 
   const decaler = (vx: number, vy: number) => {
-    // flèches dans le sens de la vue tournée
-    const [ox, oy] = depuisVue(rep, 0, 0);
-    const [ax, ay] = depuisVue(rep, vx, vy);
-    const dx = Math.round((ax - ox) * 100) / 100, dy = Math.round((ay - oy) * 100) / 100;
+    // flèches dans le sens de l'écran : droite de l'écran = (sin φ, −cos φ), haut = (−cos φ, −sin φ), ramenés à l'axe le plus proche
+    const r = (phi * Math.PI) / 180;
+    const wx = vx * Math.sin(r) + vy * Math.cos(r);
+    const wy = -vx * Math.cos(r) + vy * Math.sin(r);
+    const pas = Math.hypot(vx, vy);
+    const [dx, dy] = Math.abs(wx) >= Math.abs(wy) ? [Math.sign(wx) * pas, 0] : [0, Math.sign(wy) * pas];
     const m = meuble(selection);
     const p = m && pieceDe(m.piece);
     if (!m || !p) return;
@@ -431,11 +455,11 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
       return;
     }
     const { fw, fd } = emprise(m, m.rot);
-    const [sx, sy] = projVue(rep, p.x + m.x + fw / 2, p.y + m.y + fd / 2, m.h);
+    const [sx, sy] = proj(p.x + m.x + fw / 2, p.y + m.y + fd / 2, m.h, v3);
     const ecran = new DOMPoint(sx, sy).matrixTransform(ctm);
     const r = boite.getBoundingClientRect();
     setBarre({ x: Math.min(Math.max(ecran.x - r.left, 70), r.width - 70), y: Math.max(ecran.y - r.top - 14, 46) });
-  }, [selection, meuble, pieceDe, glisse, rep]);
+  }, [selection, meuble, pieceDe, glisse, v3]);
   useLayoutEffect(placerBarre, [placerBarre, scene, viewBox]);
   useEffect(() => {
     const boite = boiteRef.current;
@@ -451,9 +475,9 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     const { m, piece: p, pose } = glisse;
     const mod = modele(m.meubleId, m.options);
     if (!mod) return null;
-    const prims: Prim[] = tournerVue(rep, poser(mod.prims, mod.w, mod.d, pose.rot, p.x + pose.x, p.y + pose.y, 0));
-    return formes(trier(prims));
-  }, [glisse, rep]);
+    const prims: Prim[] = poser(mod.prims, mod.w, mod.d, pose.rot, p.x + pose.x, p.y + pose.y, 0);
+    return formes(trier(prims, v3), v3);
+  }, [glisse, v3]);
 
   const selectionne = meuble(selection);
 
@@ -467,12 +491,13 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
       <svg
         ref={svgRef}
         viewBox={viewBox}
-        className={`w-full h-full select-none ${glisse || panoActif ? 'cursor-grabbing' : camera.z > 1.001 ? 'cursor-grab' : ''}`}
+        className={`w-full h-full select-none ${glisse || panoActif ? 'cursor-grabbing' : 'cursor-grab'}`}
         style={{ touchAction: 'none' }}
         role="img"
         aria-label={`Illustration de votre logement : ${nbDessines} meuble${nbDessines > 1 ? 's' : ''} représenté${nbDessines > 1 ? 's' : ''}`}
         preserveAspectRatio="xMidYMid meet"
         onPointerDown={onPointerDown}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={(e) => {
@@ -499,10 +524,10 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
           <g pointerEvents="none">
             {/* cases de sol libres, jusqu'aux murs */}
             {glisse.cases.map(([x, y, cw, cd], k) => (
-              <polygon key={k} points={losange(rep, x + 0.02, y + 0.02, cw - 0.04, cd - 0.04)} fill="#2E8B57" opacity={0.26} />
+              <polygon key={k} points={losange(v3, x + 0.02, y + 0.02, cw - 0.04, cd - 0.04)} fill="#2E8B57" opacity={0.26} />
             ))}
             <polygon
-              points={losange(rep, glisse.piece.x + glisse.pose.x, glisse.piece.y + glisse.pose.y, emprise(glisse.m, glisse.pose.rot).fw, emprise(glisse.m, glisse.pose.rot).fd)}
+              points={losange(v3, glisse.piece.x + glisse.pose.x, glisse.piece.y + glisse.pose.y, emprise(glisse.m, glisse.pose.rot).fw, emprise(glisse.m, glisse.pose.rot).fd)}
               fill={glisse.libre ? '#2E8B57' : '#C0392B'}
               opacity={0.4}
               stroke={glisse.libre ? '#2E8B57' : '#C0392B'}
@@ -511,8 +536,10 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
             {fantome && <Formes liste={fantome} />}
           </g>
         )}
-        {scene.etiquettes.map((e, k) =>
-          e.titre ? (
+        {scene.etiquettes.map((brute, k) => {
+          const [ex, ey] = placerEtiquette(brute, v3);
+          const e = { ...brute, x: ex, y: ey };
+          return e.titre ? (
             <g key={`t${k}`} pointerEvents="none" transform={`translate(${e.x.toFixed(1)} ${e.y.toFixed(1)})`}>
               <rect x={-(e.nom.length * 4.1 + 12)} y={-11} width={e.nom.length * 8.2 + 24} height={21} rx={10.5} fill="#063B39" />
               <text textAnchor="middle" y={4} fontSize={12} fontWeight={800} fill="#ffffff" style={{ fontFamily: 'inherit' }}>
@@ -526,8 +553,8 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
               {e.nom}
             </text>
           </g>
-          ),
-        )}
+          );
+        })}
       </svg>
       {/* zoom, rotation de la vue et cadrage des niveaux */}
       <div className="absolute right-2 bottom-2 lg:bottom-14 z-10 flex flex-col items-end gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
@@ -554,7 +581,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
           )}
           <button
             type="button"
-            onClick={() => setRotVue((r) => (((r + 90) % 360) as RotationVue))}
+            onClick={() => setPhi((a) => angle(a + 90))}
             className="h-8 pl-2 pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1 text-[11px] font-bold"
             aria-label="Faire pivoter la vue d'un quart de tour"
           >
