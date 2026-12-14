@@ -83,8 +83,17 @@ interface Plan3DProps {
   className?: string;
 }
 
-/** Vue 3D de l'appartement, meublé avec les articles du projet. Les meubles posés au sol se déplacent à la main. */
-export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onMessage, agrandi, onAgrandir, className }) => {
+interface VueNiveauProps extends Plan3DProps {
+  /** Boutons de choix du niveau, affichés au-dessus des commandes de la vue */
+  choixNiveaux?: React.ReactNode;
+  /** Nom du niveau, quand plusieurs vues sont affichées côte à côte */
+  titreNiveau?: string;
+  /** Vue étroite : nom du niveau en haut, commandes sans texte */
+  compact?: boolean;
+}
+
+/** Vue 3D d'un niveau du logement, meublé avec les articles du projet. Les meubles posés au sol se déplacent à la main. */
+const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbrillance, onSelect, onDeplacer, onMessage, agrandi, onAgrandir, className, choixNiveaux, titreNiveau, compact }) => {
   // point de vue : on fait tourner le logement en le faisant glisser (phi en degrés, 45 = vue d'origine)
   const [phi, setPhi] = useState(45);
   const centre = useMemo(() => centreLogement(pieces), [pieces]);
@@ -175,30 +184,6 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
     svg.addEventListener('wheel', roue, { passive: false });
     return () => svg.removeEventListener('wheel', roue);
   }, [zoomer, borner, vue]);
-
-  /** Niveaux du logement (plan sur plusieurs niveaux), pour cadrer l'un d'eux */
-  const niveaux = useMemo(() => {
-    const m = new Map<number, { nom: string; ps: Piece3D[] }>();
-    for (const p of pieces) {
-      if (!p.nomNiveau) continue;
-      const k = p.ox ?? 0;
-      m.set(k, { nom: p.nomNiveau, ps: [...(m.get(k)?.ps ?? []), p] });
-    }
-    return m.size > 1 ? Array.from(m.values()) : [];
-  }, [pieces]);
-  const cadrerNiveau = (ps: Piece3D[]) => {
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const p of ps) {
-      for (const [x, y] of [[p.x, p.y], [p.x + p.w, p.y], [p.x, p.y + p.d], [p.x + p.w, p.y + p.d]]) {
-        for (const z of [0, 2.7]) {
-          const [a, b] = proj(x, y, z, v3);
-          x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b);
-        }
-      }
-    }
-    const z = Math.min(vue.w / (x1 - x0 + 40), vue.h / (y1 - y0 + 40));
-    setCam(borner({ z, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }));
-  };
 
   const svgRef = useRef<SVGSVGElement>(null);
   const boiteRef = useRef<HTMLDivElement>(null);
@@ -558,18 +543,13 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
           );
         })}
       </svg>
-      {/* zoom, rotation de la vue et cadrage des niveaux */}
+      {titreNiveau && (
+        <span className={`absolute left-3 z-10 bottom-11 sm:bottom-auto sm:top-[7.25rem] px-2.5 py-1 rounded-full bg-[#063B39] text-white text-[10px] sm:text-[11px] font-bold pointer-events-none`}>{titreNiveau}</span>
+      )}
+      {/* zoom, rotation de la vue et choix du niveau */}
       <div className="absolute right-2 bottom-2 lg:bottom-14 z-10 flex flex-col items-end gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
-        {niveaux.length > 0 && (
-          <div className="flex flex-wrap justify-end gap-1">
-            {niveaux.map((n) => (
-              <button key={n.nom} type="button" onClick={() => cadrerNiveau(n.ps)} className="h-7 px-2.5 rounded-full bg-white/95 border border-black/10 shadow-sm text-[10px] sm:text-[11px] font-bold text-[#063B39] hover:bg-[#063B39] hover:text-white">
-                {n.nom}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-white/95 border border-black/10 shadow-sm">
+        {choixNiveaux}
+        <div className={`${compact ? 'hidden sm:flex' : 'flex'} items-center gap-0.5 p-0.5 rounded-full bg-white/95 border border-black/10 shadow-sm`}>
           <button type="button" onClick={() => zoomer(1 / 1.4)} disabled={camera.z <= 1.001} className="w-8 h-8 rounded-full text-[#063B39] hover:bg-[#FAF8F5] disabled:opacity-30 flex items-center justify-center" aria-label="Dézoomer">
             <Minus className="w-4 h-4" />
           </button>
@@ -587,7 +567,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
             className="h-8 pl-2 pr-2.5 rounded-full text-[#063B39] hover:bg-[#FAF8F5] flex items-center gap-1 text-[11px] font-bold"
             aria-label="Faire pivoter la vue d'un quart de tour"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Pivoter</span>
+            <RefreshCw className="w-3.5 h-3.5" /> <span className={compact ? 'hidden' : 'hidden sm:inline'}>Pivoter</span>
           </button>
           {onAgrandir && (
             <button
@@ -597,7 +577,7 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
               aria-label={agrandi ? 'Réduire le plan' : 'Agrandir le plan'}
             >
               {agrandi ? <Shrink className="w-3.5 h-3.5" /> : <Expand className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{agrandi ? 'Réduire' : 'Agrandir'}</span>
+              <span className={compact ? 'hidden' : 'hidden sm:inline'}>{agrandi ? 'Réduire' : 'Agrandir'}</span>
             </button>
           )}
         </div>
@@ -619,6 +599,73 @@ export const Plan3D: React.FC<Plan3DProps> = ({ pieces, articles, recents, surbr
           </button>
         </div>
       )}
+    </div>
+  );
+};
+
+/**
+ * Vue 3D du logement. Sur un plan à plusieurs niveaux, un seul niveau est affiché à la fois, avec sa propre
+ * rotation et son propre zoom ; « Voir les deux » les montre côte à côte, chacun toujours indépendant.
+ */
+export const Plan3D: React.FC<Plan3DProps> = (props) => {
+  const { pieces, className } = props;
+  const niveaux = useMemo(() => {
+    const m = new Map<number, { cle: number; nom: string; ps: Piece3D[] }>();
+    for (const p of pieces) {
+      const k = p.ox ?? 0;
+      const n = m.get(k) ?? { cle: k, nom: p.nomNiveau ?? '', ps: [] };
+      if (!n.nom && p.nomNiveau) n.nom = p.nomNiveau;
+      n.ps.push(p);
+      m.set(k, n);
+    }
+    return Array.from(m.values())
+      .sort((a, b) => a.cle - b.cle)
+      .map((n, i) => ({ ...n, nom: n.nom || `Niveau ${i + 1}` }));
+  }, [pieces]);
+  const [choix, setChoix] = useState<number | 'tous'>(0);
+  const cles = niveaux.map((n) => n.cle).join(',');
+  // nouveau plan : on revient au premier niveau
+  useEffect(() => setChoix(0), [cles]);
+
+  if (niveaux.length < 2) return <VueNiveau {...props} />;
+
+  const actif = choix === 'tous' ? null : niveaux.find((n) => n.cle === choix) ?? niveaux[0];
+  const bouton = (libre: boolean, label: string, onClick: () => void) => (
+    <button
+      key={label}
+      type="button"
+      onClick={onClick}
+      aria-pressed={libre}
+      className={`h-7 px-2.5 rounded-full border shadow-sm text-[10px] sm:text-[11px] font-bold ${libre ? 'bg-[#063B39] text-white border-[#063B39]' : 'bg-white/95 text-[#063B39] border-black/10 hover:bg-[#FAF8F5]'}`}
+    >
+      {label}
+    </button>
+  );
+  const choixNiveaux = (
+    <div className="flex flex-wrap justify-end gap-1">
+      {niveaux.map((n) => bouton(actif?.cle === n.cle, n.nom, () => setChoix(n.cle)))}
+      {bouton(choix === 'tous', `Voir les ${niveaux.length === 2 ? 'deux' : niveaux.length}`, () => setChoix('tous'))}
+    </div>
+  );
+
+  if (actif) return <VueNiveau key={actif.cle} {...props} pieces={actif.ps} choixNiveaux={choixNiveaux} />;
+  return (
+    <div className={`${className ?? ''} grid gap-2 ${niveaux.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+      {niveaux.map((n) => (
+        <div key={n.cle} className="relative min-h-0 min-w-0 rounded-2xl bg-white/40 border border-black/5">
+          <VueNiveau
+            {...props}
+            pieces={n.ps}
+            className="absolute inset-0 w-full h-full p-1"
+            titreNiveau={n.nom}
+            compact
+          />
+        </div>
+      ))}
+      {/* choix du niveau, commun aux vues (au-dessus des commandes de zoom sur grand écran) */}
+      <div className="absolute right-2 bottom-2 sm:right-4 sm:bottom-[4.25rem] lg:bottom-[7.25rem] z-20" onPointerDown={(e) => e.stopPropagation()}>
+        {choixNiveaux}
+      </div>
     </div>
   );
 };
