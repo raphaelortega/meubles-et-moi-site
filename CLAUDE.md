@@ -33,6 +33,7 @@ Il n'y a pas de tests automatisés. Avant chaque commit : `npm run lint` puis `n
 - `app/fiche/[id]/page.tsx` : fiche projet (tableau des meubles, photos, bouton vers la 3D), non indexée, interdite dans `app/robots.ts`
 - `app/api/plan/route.ts` (lecture d'un plan importé), `app/api/photo/route.ts` (photos d'inspiration), `app/api/fiche/route.ts` (fiches projet)
 - `app/api/quote/route.ts` : route API qui envoie les demandes de devis par e-mail (Resend, Brevo ou Formspree)
+- `app/api/recap/route.ts` + `lib/recapEmail.ts` : e-mail récapitulatif envoyé au client après sa demande (meubles par pièce, photos, liens fiche et 3D). Envoyé par Resend ou Brevo (`RESEND_API_KEY` / `BREVO_API_KEY`, expéditeur `EMAIL_RECAP_FROM` ou `EMAIL_FROM`) ; sans clé, rien n'est envoyé et le devis part quand même. `lib/fiche.ts` : lecture d'une fiche et regroupement par pièce.
 - `components/` : une section du site par fichier.
 - `data/` : sources uniques des contenus chiffrés et répétés : `co2.ts` (CO₂e évité), `realisations.ts` (carrousel), `faq.ts` (FAQ affichée et JSON-LD).
 - `components/composer/`, `data/catalogue.ts`, `lib/plan3d.ts`, `lib/iso3d.ts`, `lib/modeles3d.ts`, `lib/planImporte.ts`, `lib/projet.ts`, `lib/partage.ts` : configurateur « Composer mon projet » (étape Meubles de `QuoteModal`) avec plan 3D isométrique et import de plan. Catalogue volontairement simple : pas d'électroménager, rien qui demande perçage ou travaux, couleurs courantes en seconde main.

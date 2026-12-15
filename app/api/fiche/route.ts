@@ -35,18 +35,22 @@ export async function POST(request: Request) {
   recents.push(maintenant);
   envois.set(ip, recents);
 
-  try {
-    const blob = await put('fiches/projet.txt', code, {
-      access: 'public',
-      addRandomSuffix: true,
-      contentType: 'text/plain; charset=utf-8',
-      ttlDays: DUREE_JOURS,
-    });
-    const id = /^fiches\/projet-([A-Za-z0-9]+)\.txt$/.exec(blob.pathname)?.[1];
-    if (!id) throw new Error(`Adresse inattendue : ${blob.pathname}`);
-    return NextResponse.json({ id });
-  } catch (e) {
-    console.error('Fiche projet impossible à enregistrer', e);
-    return NextResponse.json({ erreur: "La fiche n'a pas pu être enregistrée." }, { status: 502 });
+  // un second essai si le stockage ne répond pas du premier coup
+  for (let essai = 1; essai <= 2; essai++) {
+    try {
+      const blob = await put('fiches/projet.txt', code, {
+        access: 'public',
+        addRandomSuffix: true,
+        contentType: 'text/plain; charset=utf-8',
+        ttlDays: DUREE_JOURS,
+      });
+      const id = /^fiches\/projet-([A-Za-z0-9]+)\.txt$/.exec(blob.pathname)?.[1];
+      if (!id) throw new Error(`Adresse inattendue : ${blob.pathname}`);
+      return NextResponse.json({ id });
+    } catch (e) {
+      console.error(`Fiche projet impossible à enregistrer (essai ${essai}/2, ${code.length} caractères)`, e);
+      if (essai < 2) await new Promise((ok) => setTimeout(ok, 500));
+    }
   }
+  return NextResponse.json({ erreur: "La fiche n'a pas pu être enregistrée." }, { status: 502 });
 }
