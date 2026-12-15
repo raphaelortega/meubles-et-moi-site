@@ -267,6 +267,10 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  /** Liens du projet envoyé avec la demande, montrés sur l'écran de confirmation */
+  const [projetEnvoye, setProjetEnvoye] = useState<{ fiche: string; simulation: string } | null>(null);
+  /** E-mail récapitulatif au client : en cours d'envoi, envoyé, ou indisponible (null) */
+  const [recap, setRecap] = useState<'envoi' | 'envoye' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const leadTrackedRef = useRef(false);
 
@@ -347,18 +351,19 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
     // et fiche projet (tableau + photos) à une adresse courte pour l'e-mail
     let lienProjet = '';
     let lienFiche = '';
+    let idFiche = '';
+    let versionsEnvoyees: VersionProjet[] | null = null;
     if (articles.length) {
       try {
         const n = (versions[versions.length - 1]?.n ?? 0) + 1;
-        const code = await codeDuProjet({
-          surface,
-          type: propertyType,
-          plan: planImporte,
-          versions: [...versions, { n, auteur: formData.prenom.trim(), date: new Date().toISOString(), note: 'Version envoyée avec la demande de devis', articles }],
-        });
+        versionsEnvoyees = [...versions, { n, auteur: formData.prenom.trim(), date: new Date().toISOString(), note: 'Version envoyée avec la demande de devis', articles }];
+        const code = await codeDuProjet({ surface, type: propertyType, plan: planImporte, versions: versionsEnvoyees });
         lienProjet = lienDuCode(window.location.origin, code);
         const resultat = await lienFicheOuProjet(code);
-        if (resultat.fiche) lienFiche = resultat.lien;
+        if (resultat.fiche) {
+          lienFiche = resultat.lien;
+          idFiche = resultat.id ?? '';
+        }
       } catch {
         // le devis part sans le lien
       }
@@ -382,7 +387,7 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({
         (lienFiche ? `📋 FICHE PROJET (tableau des meubles, photos et simulation 3D) :\n${lienFiche}\n\n` : '') +
         (planImporte ? `PLAN ENVOYÉ PAR LE CLIENT (reproduction approximative) : ${decrirePlan(planImporte)}\n\n` : '') +
         formaterListe(articles, piecesPlan, Boolean(lienFiche)) +
-        (!lienFiche && lienProjet ? `\n\n🔗 SIMULATION 3D (ouvrir le lien pour voir et modifier le projet) :\n${lienProjet}` : ''),
+        (!lienFiche && lienProjet ? `\n\n⚠️ Fiche projet indisponible : photos et simulation 3D ci-dessous.\n🔗 SIMULATION 3D (ouvrir le lien pour voir et modifier le projet) :\n${lienProjet}` : ''),
       nombre_articles: totalArticles,
     };
 
@@ -513,12 +518,22 @@ Meubles&moi • Mobilier durable & sélection soignée`;
       );
 
       if (hasSuccess) {
+        // le projet reste enregistré sur l'appareil (brouillon), avec la version envoyée dans son
+        // historique : le client peut le rouvrir, le modifier et nous le renvoyer
+        if (versionsEnvoyees) setVersions(versionsEnvoyees);
+        setProjetEnvoye({ fiche: lienFiche, simulation: lienProjet });
+        setRecap(idFiche ? 'envoi' : null);
         setSuccess(true);
-        setArticles([]);
-        setPlanImporte(null);
-        setAmbianceDescription('');
-        setFormData((f) => ({ ...f, hasEquipments: false, equipmentsDetails: '' }));
         setEtape(1);
+        if (idFiche) {
+          fetch('/api/recap', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: idFiche, email: payload.email }),
+          })
+            .then((r) => setRecap(r.ok ? 'envoye' : null))
+            .catch(() => setRecap(null));
+        }
         if (typeof window !== 'undefined' && window.fbq) {
           leadTrackedRef.current = true;
           window.fbq('track', 'Lead');
@@ -628,6 +643,44 @@ Meubles&moi • Mobilier durable & sélection soignée`;
                 <p className="text-sm sm:text-base text-[#063B39]/80 max-w-md mx-auto leading-relaxed">
                   Votre devis arrive par e-mail sous 24 h.
                 </p>
+                {projetEnvoye && (projetEnvoye.fiche || projetEnvoye.simulation) && (
+                  <div className="max-w-md mx-auto rounded-3xl bg-[#FAF8F5] border border-stone-200/80 p-5 space-y-3 text-left">
+                    <p className="text-sm font-bold text-[#063B39] flex items-center gap-2">
+                      <Save className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                      Votre projet est enregistré
+                    </p>
+                    <p className="text-xs sm:text-sm text-[#063B39]/75 leading-relaxed">
+                      {recap === 'envoye'
+                        ? 'Nous venons de vous envoyer par e-mail le récapitulatif de votre projet (meubles par pièce, photos et simulation 3D).'
+                        : recap === 'envoi'
+                          ? 'Envoi du récapitulatif de votre projet par e-mail…'
+                          : 'Gardez ce lien pour retrouver votre projet.'}{' '}
+                      Il reste aussi sur cet appareil : vous pouvez le rouvrir et le modifier à tout moment.
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      {projetEnvoye.fiche && (
+                        <a
+                          href={projetEnvoye.fiche}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 text-center px-4 py-2.5 rounded-full text-xs font-bold bg-white border border-[#063B39]/15 text-[#063B39] hover:bg-[#063B39]/5"
+                        >
+                          Voir ma fiche projet
+                        </a>
+                      )}
+                      {projetEnvoye.simulation && (
+                        <a
+                          href={projetEnvoye.simulation}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 text-center px-4 py-2.5 rounded-full text-xs font-bold bg-[#C55D45] hover:bg-[#B04F38] text-white"
+                        >
+                          Ma simulation 3D
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div className="pt-4">
                   <button
                     onClick={() => {

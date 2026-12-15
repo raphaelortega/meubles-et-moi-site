@@ -67,18 +67,31 @@ export const lienDuCode = (origine: string, code: string) => `${origine}/#${ANCR
 
 /** Lien court vers la fiche projet (tableau des meubles, photos, bouton vers la 3D),
  *  ou le lien long de la 3D si la fiche n'a pas pu être enregistrée */
-export async function lienFicheOuProjet(code: string): Promise<{ lien: string; fiche: boolean }> {
+export async function lienFicheOuProjet(code: string): Promise<{ lien: string; fiche: boolean; id?: string }> {
   const origine = window.location.origin;
-  try {
-    const r = await fetch('/api/fiche', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    });
-    const d = (await r.json().catch(() => ({}))) as { id?: string };
-    if (r.ok && d.id) return { lien: `${origine}/fiche/${d.id}`, fiche: true };
-  } catch {
-    // stockage injoignable : lien long
+  // jusqu'à 3 essais : un échec passager (réseau mobile, démarrage du serveur) ne doit pas
+  // priver l'e-mail de devis de sa fiche projet
+  for (let essai = 0; essai < 3; essai++) {
+    if (essai) await new Promise((ok) => setTimeout(ok, 800 * essai));
+    const arret = new AbortController();
+    const minuteur = setTimeout(() => arret.abort(), 12_000);
+    try {
+      const r = await fetch('/api/fiche', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+        signal: arret.signal,
+      });
+      const d = (await r.json().catch(() => ({}))) as { id?: string };
+      if (r.ok && d.id) return { lien: `${origine}/fiche/${d.id}`, fiche: true, id: d.id };
+      // projet refusé (illisible), trop de demandes ou stockage absent : inutile de réessayer
+      if (r.status === 400 || r.status === 429 || r.status === 503) break;
+      console.warn(`[fiche] essai ${essai + 1} : HTTP ${r.status}`);
+    } catch (e) {
+      console.warn(`[fiche] essai ${essai + 1} impossible`, e);
+    } finally {
+      clearTimeout(minuteur);
+    }
   }
   return { lien: lienDuCode(origine, code), fiche: false };
 }

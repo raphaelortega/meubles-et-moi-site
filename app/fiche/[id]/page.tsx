@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { get } from '@vercel/blob';
 import { lireProjetDeLAdresse } from '@/lib/partage';
 import { resumeOptions, nombreArticles } from '@/lib/projet';
-import { planLogement, type ArticleProjet, type Piece3D } from '@/lib/plan3d';
+import { planLogement } from '@/lib/plan3d';
+import { lireCodeFiche, grouperParPiece } from '@/lib/fiche';
 import { MEUBLE_PAR_ID } from '@/data/catalogue';
 
 // Fiche projet jointe aux demandes de devis : tableau des meubles, photos d'inspiration
@@ -14,40 +14,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const ID_VALIDE = /^[A-Za-z0-9]{8,64}$/;
 const NOTE_DEVIS = 'Version envoyée avec la demande de devis';
-
-async function lireCode(id: string): Promise<string | null> {
-  if (!ID_VALIDE.test(id) || !process.env.BLOB_READ_WRITE_TOKEN) return null;
-  try {
-    const r = await get(`fiches/projet-${id}.txt`, { access: 'public' });
-    if (!r || r.statusCode !== 200 || !r.stream) return null;
-    return (await new Response(r.stream).text()).trim();
-  } catch {
-    return null;
-  }
-}
-
-interface Groupe {
-  nom: string;
-  articles: ArticleProjet[];
-}
-
-function grouper(articles: ArticleProjet[], pieces: Piece3D[]): Groupe[] {
-  const groupes: Groupe[] = [];
-  const vus = new Set<string>();
-  for (const p of pieces) {
-    const ici = articles.filter((a) => a.piece === p.id);
-    ici.forEach((a) => vus.add(a.uid));
-    if (ici.length) groupes.push({ nom: p.nomNiveau ? `${p.nom} (${p.nomNiveau})` : p.nom, articles: ici });
-  }
-  const linge = articles.filter((a) => a.piece === null);
-  linge.forEach((a) => vus.add(a.uid));
-  const reste = articles.filter((a) => !vus.has(a.uid));
-  if (reste.length) groupes.push({ nom: 'Autres pièces', articles: reste });
-  if (linge.length) groupes.push({ nom: 'Linge & maison', articles: linge });
-  return groupes;
-}
 
 const dateFr = (iso: string) => {
   const d = new Date(iso);
@@ -57,14 +24,14 @@ const dateFr = (iso: string) => {
 };
 
 export default async function FicheProjet({ params }: { params: { id: string } }) {
-  const code = await lireCode(params.id);
+  const code = await lireCodeFiche(params.id);
   const projet = code ? await lireProjetDeLAdresse(`projet=${code}`) : null;
   if (!code || !projet) notFound();
 
   const version = projet.versions[projet.versions.length - 1];
   const articles = version.articles;
   const pieces = projet.plan ?? (projet.type ? planLogement(projet.type) : []);
-  const groupes = grouper(articles, pieces);
+  const groupes = grouperParPiece(articles, pieces);
   const photos = articles.reduce((n, a) => n + (a.photos?.length ?? 0), 0);
   const lien3d = `/#projet=${code}`;
   // version créée avec « Partager » (et non jointe à une demande de devis)
