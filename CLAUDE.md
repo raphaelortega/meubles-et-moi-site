@@ -30,10 +30,12 @@ Il n'y a pas de tests automatisés. Avant chaque commit : `npm run lint` puis `n
 
 - `app/page.tsx` : page d'accueil. Elle assemble les sections dans l'ordre Header, Hero, Pillars, Method, Gallery, FAQ, FinalCTA et Footer, plus la fenêtre de devis `QuoteModal`.
 - `app/blog/` : blog (`/blog` et un article)
+- `app/fiche/[id]/page.tsx` : fiche projet (tableau des meubles, photos, bouton vers la 3D), non indexée, interdite dans `app/robots.ts`
+- `app/api/plan/route.ts` (lecture d'un plan importé), `app/api/photo/route.ts` (photos d'inspiration), `app/api/fiche/route.ts` (fiches projet)
 - `app/api/quote/route.ts` : route API qui envoie les demandes de devis par e-mail (Resend, Brevo ou Formspree)
 - `components/` : une section du site par fichier.
 - `data/` : sources uniques des contenus chiffrés et répétés : `co2.ts` (CO₂e évité), `realisations.ts` (carrousel), `faq.ts` (FAQ affichée et JSON-LD).
-- `components/composer/`, `data/catalogue.ts`, `lib/plan3d.ts`, `lib/modeles3d.ts`, `lib/planImporte.ts` : configurateur « Composer mon projet » (étape Meubles de `QuoteModal`) avec plan 3D isométrique et import de plan. Catalogue volontairement simple : pas d'électroménager, rien qui demande perçage ou travaux, couleurs courantes en seconde main.
+- `components/composer/`, `data/catalogue.ts`, `lib/plan3d.ts`, `lib/iso3d.ts`, `lib/modeles3d.ts`, `lib/planImporte.ts`, `lib/projet.ts`, `lib/partage.ts` : configurateur « Composer mon projet » (étape Meubles de `QuoteModal`) avec plan 3D isométrique et import de plan. Catalogue volontairement simple : pas d'électroménager, rien qui demande perçage ou travaux, couleurs courantes en seconde main.
 - `components/Gallery.tsx` : réalisations clients. Les photos sont dans `public/images/realisations/`, en portrait 3:4, 768×1024.
 - `lib/supabase.ts` et `supabase/schema.sql` : enregistrement des demandes dans la table `leads`. **Inactif en production** (novembre 2026) : les variables Supabase de Vercel ne contiennent pas d'URL valide, donc les demandes partent seulement par e-mail via Formspree, avec une copie dans le `localStorage` du visiteur. Mettre à jour la politique de confidentialité si on l'active (choisir une région UE).
 - `public/` : images, logo et favicon
@@ -49,6 +51,11 @@ Ne jamais versionner `.env` ou `.env.local`, ni afficher la valeur d'une clé.
 - Le Meta Pixel (`components/MetaPixelPageView.tsx` et `app/layout.tsx`) et Vercel Analytics / Speed Insights sont actifs. Ne pas les casser, et ne pas générer de faux événements pendant les tests.
 - Ne jamais inventer d'avis client, de chiffre (CO₂, loyers, délais) ni de nom présenté comme réel. Demander les vraies informations au propriétaire, et signaler clairement toute valeur provisoire.
 - Garder la charte existante : fond `#FAF8F5`, vert `#063B39`, terracotta `#C55D45`, cartes `rounded-3xl`. Vérifier le rendu sur mobile, tablette et ordinateur.
+- Retouches réservées au téléphone : utiliser les variantes `max-sm:` / `sm:` de Tailwind pour ne pas changer l'affichage ordinateur, et comparer des captures avant/après (Playwright, 375×667, 430×932, 768, 1440).
+- Tests Playwright : bloquer `facebook|formspree|supabase|_vercel|vercel-insights|vercel-scripts` et ne jamais envoyer le formulaire de devis (pas de faux leads ni de faux événements Pixel). Serveur de test sur un autre port (ex. 3100).
+- Dans le cloud, formspree.io, vercel.com et les aperçus `*.vercel.app` ne sont pas joignables : vérifier les déploiements avec les outils Vercel ou `gh api …/statuses`. Les journaux d'exécution Vercel ne remontent qu'à 1 h (offre Hobby).
+- Nom de branche long : Vercel raccourcit l'adresse d'aperçu (ex. `…-git-feat-brouillon-et-p-63955a-…`). Toujours donner l'alias exact lu avec `get_deployment` (champ `alias`), et préférer des noms de branche courts.
+- Le rond noir sur les aperçus est la barre d'outils Vercel (absente en production). On peut la masquer pour une branche avec la variable `VERCEL_PREVIEW_FEEDBACK_ENABLED=0` (Preview, branche ciblée).
 
 ## Règles permanentes de contenu
 
@@ -118,3 +125,32 @@ Règles strictes :
 - Une validation porte sur les changements qu'il vient de voir. Si d'autres modifications sont faites ensuite, il faut un nouvel aperçu et une nouvelle validation.
 - En cas de doute sur la branche visée, ou si son message est ambigu, demander avant de fusionner.
 - Après la fusion, toute nouvelle demande repart d'un `main` à jour, sur une nouvelle branche.
+
+## État du projet (mis à jour le 15 décembre 2026)
+
+### Fonctionnement de « Estimer mon projet » (`components/QuoteModal.tsx`)
+
+1. **Logement** : type de bien (Studio, T1 à T4, « T5 et plus ») et surface (15 à 200 m²) **indépendants** ; ambiance, équipements déjà en place. Sur téléphone, le bouton « Choisir mes meubles » reste fixé en bas, avec un conseil d'utiliser un ordinateur.
+2. **Meubles** (`ComposerProjet`) : plan 3D isométrique (plan type selon le type de bien, ou plan importé), catalogue avec vignettes, glisser-déposer, déplacement entre pièces, Ctrl+Z / Ctrl+Maj+Z, liste minimale du décret, jusqu'à 3 photos d'inspiration par meuble, partage par lien avec versions. Version téléphone : barre d'icônes, menu « … », zoom vertical, aide refermable (`mm_aide_plan_vue`), onglets collants.
+3. **Coordonnées** : envoi direct du navigateur vers 2 formulaires Formspree (`xwlpkbqg` → r.ortega@, `mwlpkbwj` → m.aucourt@). L'e-mail commence par le lien court de la **fiche projet** (`/fiche/<id>`), puis la liste en texte.
+
+- **Brouillon** : tout le projet est gardé dans le navigateur (`mm_projet_meubles`, `mm_plan_importe`, `mm_versions_projet`, `mm_brouillon_devis` : surface, type, ambiance, équipements, étape ; jamais les coordonnées). L'enregistrement ne démarre qu'après relecture du brouillon (`projetCharge`), sinon il l'écrase. Bouton « Recommencer » à l'étape 1.
+- **« Partager »** crée une fiche projet (lien court) ; repli sur le lien long `/#projet=…` si le stockage échoue.
+- **Stockage Vercel Blob** `meubles-et-moi-inspirations` (`store_4SunVLVPtgOJn6YF`, Paris) : `inspirations/…` (photos) et `fiches/projet-<id>.txt` (projet compressé), suppression auto après 365 jours.
+
+### Fait pendant la session du 13 au 15 décembre 2026 (PR #11 à #14, toutes fusionnées)
+
+- **#11 Composer mon projet** : plan 3D, catalogue et vignettes, import de plan (3 par visiteur), glisser-déposer, Ctrl+Z, changement de pièce, photos d'inspiration (Vercel Blob), partage par lien et versions, version téléphone de l'étape Meubles, bouton fixe à l'étape 1 sur téléphone.
+- **#12 Fiche projet** : page `/fiche/<id>` (tableau + photos + lien 3D) et lien court en tête de l'e-mail de devis.
+- **#13 SEO de l'accueil** : title, meta description, Hero (H1 sur 3 lignes sur ordinateur), piliers, étape 01, FAQ LMNP, réalisation de Lyon en premier, espace réduit avant « Comment ça marche ». Textes fournis par les fondateurs.
+- **#14** : brouillon complet, « Partager » vers la fiche projet, type de bien et surface indépendants.
+- Politique de confidentialité mise à jour (photos d'inspiration, fiche projet, brouillon).
+
+### Reste à faire / à vérifier
+
+- **`PLANS_CODE_ILLIMITE`** n'existe qu'en Preview : la propriétaire doit l'ajouter en Production dans Vercel (valeur masquée, Claude ne peut pas la copier), puis redéployer. Accès : `https://www.meubles-et-moi.fr/?acces-plans=<code>`, une fois par navigateur.
+- **À vérifier sur le site en ligne** : création réelle d'une fiche via « Partager » et via une demande de devis (testée seulement en local avec réponse simulée) ; envoi réel d'une photo.
+- **Textes SEO à préciser** (signalé aux fondateurs, non corrigé) : « inventaire conforme au décret n° 2015-981 » est approximatif (le décret fixe le mobilier minimum, l'inventaire vient de la loi de 1989) ; meta description d'environ 220 caractères (Google coupe vers 155) ; pilier 01 garde « Moins cher que l'équivalent neuf » et l'icône tirelire.
+- **E-mails de devis** : Formspree n'envoie que du texte. Pour un vrai e-mail HTML (tableau et photos dans l'e-mail), proposer Resend (DNS de meubles-et-moi.fr à configurer).
+- **Branche `feat/realisations-simulation-vide`** (curseur « pièce vidée » sur les réalisations) : jamais validée, en attente de la décision des fondateurs. Ne pas fusionner sans aperçu et validation.
+- **Branche `chore/workflow-claude-md`** : ancienne version de ce fichier, dépassée. Ne pas la fusionner (elle effacerait des consignes) ; elle peut être supprimée.
