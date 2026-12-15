@@ -7,7 +7,7 @@ import { composerRecap } from '@/lib/recapEmail';
 
 // E-mail récapitulatif envoyé au client juste après sa demande de devis : liste des meubles par
 // pièce (avec ses photos d'inspiration), lien vers sa fiche projet et vers sa simulation 3D,
-// qu'il peut rouvrir et modifier. Envoyé par Resend (RESEND_API_KEY) ou Brevo (BREVO_API_KEY),
+// qu'il peut rouvrir et modifier. Envoyé par Brevo (BREVO_API_KEY), ou Resend (RESEND_API_KEY) en secours,
 // depuis EMAIL_RECAP_FROM ou EMAIL_FROM. Sans clé, rien n'est envoyé : le devis part quand même.
 //
 // Garde-fous contre l'envoi d'e-mails à des inconnus : le contenu vient uniquement de la fiche
@@ -74,16 +74,8 @@ export async function POST(request: Request) {
 
   try {
     let ok = false;
-    if (cleResend) {
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${cleResend}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: expediteur, to: [email], reply_to: repondreA, subject: sujet, html, text: texte }),
-      });
-      ok = r.ok;
-      if (!ok) console.error('[recap] Resend', r.status, await r.text().catch(() => ''));
-    }
-    if (!ok && cleBrevo) {
+    // Brevo d'abord (domaine meubles-et-moi.fr authentifié), Resend en secours
+    if (cleBrevo) {
       const m = /^(.*?)\s*<([^>]+)>$/.exec(expediteur);
       const r = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
@@ -99,6 +91,15 @@ export async function POST(request: Request) {
       });
       ok = r.ok;
       if (!ok) console.error('[recap] Brevo', r.status, await r.text().catch(() => ''));
+    }
+    if (!ok && cleResend) {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cleResend}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: expediteur, to: [email], reply_to: repondreA, subject: sujet, html, text: texte }),
+      });
+      ok = r.ok;
+      if (!ok) console.error('[recap] Resend', r.status, await r.text().catch(() => ''));
     }
     if (!ok) fichesDejaEnvoyees.delete(id);
     return NextResponse.json({ envoye: ok }, { status: ok ? 200 : 502 });
