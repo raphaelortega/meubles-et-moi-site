@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion, type Variants } from 'framer-motion';
-import { PiggyBank, Leaf, KeyRound, CheckCircle2, ArrowRight } from 'lucide-react';
+import { PencilRuler, Leaf, KeyRound, CheckCircle2, ArrowRight } from 'lucide-react';
 import { nombreRealisationsCo2, totalToutesRealisationsTonnes } from '@/data/co2';
 
 interface PillarsProps {
@@ -17,9 +17,9 @@ export const Pillars: React.FC<PillarsProps> = ({ onOpenEstimate }) => {
       title: 'Adapté à votre bien et votre locataire',
       desc: 'Fini les packs catalogues impersonnels qui ressemblent à toutes les autres annonces.',
       details: 'Nous composons un intérieur harmonieux et chaleureux pensé selon votre plan et votre cible locataire pour déclencher le coup de cœur.',
-      stat: 'Moins cher',
-      statLabel: 'que l’équivalent neuf',
-      icon: PiggyBank,
+      stat: 'Zéro',
+      statLabel: 'effet pack catalogue',
+      icon: PencilRuler,
       badgeColor: 'bg-[#C55D45]/10 text-[#C55D45]',
       highlights: ['Étude personnalisée sur plan en visio', 'Ambiance adaptée à votre cible', 'Valorisation du loyer'],
     },

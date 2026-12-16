@@ -55,7 +55,7 @@ export const Gallery: React.FC = () => {
             La seconde main a du caractère. La preuve en images.
           </h2>
           <p className="text-base sm:text-lg text-[#063B39]/70 mt-4 leading-relaxed font-normal">
-            Chaque logement a sa personnalité. Nous chinons et composons des intérieurs harmonieux, chaleureux et prêts à vivre, avec du mobilier chiné, de seconde main ou de déstockage.
+            Chaque logement a sa personnalité. Nous chinons et composons des intérieurs harmonieux, chaleureux et prêts à louer, avec du mobilier chiné, de seconde main ou de déstockage.
           </p>
         </motion.div>
 

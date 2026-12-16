@@ -52,7 +52,7 @@ export const FinalCTA: React.FC<FinalCTAProps> = ({ onOpenEstimate }) => {
 
             {/* Titre percutant demandé */}
             <h2 className="font-display text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-white tracking-tight leading-[1.1] mb-6">
-              Prêt à transformer votre intérieur sans lever le petit doigt ?
+              Prêt à meubler votre bien à louer sans lever le petit doigt ?
             </h2>
 
             {/* Sous-titre court et rassurant */}
