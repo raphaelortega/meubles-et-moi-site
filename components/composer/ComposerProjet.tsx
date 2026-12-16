@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Plus, Minus, Trash2, Pencil, Wand2, ListChecks, LayoutGrid, Info, Upload, RotateCcw,
@@ -41,6 +42,51 @@ const IconeMeuble: React.FC<{ id: string; options: Record<string, string>; class
 };
 
 const CLE_AIDE_PLAN = 'mm_aide_plan_vue';
+
+// Glisser un meuble du catalogue : l'aperçu automatique du navigateur (la carte avec son fond)
+// est remplacé par une image vide, et le dessin seul du meuble suit la souris. Au-dessus du plan,
+// quand le plan dessine déjà le meuble en 3D à sa place (data-depot-apercu), il est masqué.
+let imageVide: HTMLImageElement | null = null;
+function chargerImageVide() {
+  if (!imageVide && typeof Image !== 'undefined') {
+    imageVide = new Image(1, 1);
+    imageVide.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  }
+  return imageVide;
+}
+
+const TAILLE_APERCU = 96;
+
+function ApercuGlisse({ id, onFin }: { id: string; onFin: () => void }) {
+  const [pos, setPos] = useState<{ x: number; y: number; cache: boolean } | null>(null);
+  useEffect(() => {
+    const suivre = (e: DragEvent) => {
+      if (!e.clientX && !e.clientY) return;
+      const cible = e.target instanceof Element ? e.target : null;
+      setPos({ x: e.clientX, y: e.clientY, cache: !!cible?.closest('[data-depot-apercu]') });
+    };
+    document.addEventListener('dragover', suivre);
+    document.addEventListener('dragend', onFin);
+    document.addEventListener('drop', onFin);
+    return () => {
+      document.removeEventListener('dragover', suivre);
+      document.removeEventListener('dragend', onFin);
+      document.removeEventListener('drop', onFin);
+    };
+  }, [onFin]);
+  const m = MEUBLE_PAR_ID[id];
+  if (!pos || pos.cache || !m || typeof document === 'undefined') return null;
+  return createPortal(
+    <div
+      aria-hidden="true"
+      className="fixed z-[1000] pointer-events-none"
+      style={{ left: pos.x - TAILLE_APERCU / 2, top: pos.y - TAILLE_APERCU * 0.85, width: TAILLE_APERCU, height: TAILLE_APERCU }}
+    >
+      <IconeMeuble id={id} options={optionsParDefaut(m)} className="w-full h-full drop-shadow-md" />
+    </div>,
+    document.body,
+  );
+}
 
 /** Bouton rond à icône du plan, sur téléphone : 40 px visibles, 44 px au doigt */
 function BoutonIcone({ label, onClick, disabled, accent, ouvert, children }: { label: string; onClick: () => void; disabled?: boolean; accent?: boolean; ouvert?: boolean; children: React.ReactNode }) {
@@ -379,10 +425,16 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
   };
 
   const meublesZone = MEUBLES.filter((m) => m.zone === zone);
+  const [apercuGlisse, setApercuGlisse] = useState<string | null>(null);
+  const finApercuGlisse = React.useCallback(() => setApercuGlisse(null), []);
+  useEffect(() => {
+    chargerImageVide();
+  }, []);
   const nomPiece = (id: string | null) => (id ? pieces.find((p) => p.id === id)?.nom ?? '' : 'Linge & maison');
 
   return (
     <div className="relative h-full min-h-0 min-w-0 overflow-hidden bg-white">
+      {apercuGlisse && <ApercuGlisse id={apercuGlisse} onFin={finApercuGlisse} />}
       {importOuvert && onPlanImporte && (
         <ImportPlan
           restants={plansRestants}
@@ -678,15 +730,16 @@ export const ComposerProjet: React.FC<ComposerProjetProps> = ({ typeLogement, ar
                         glisseCatalogue.id = m.id;
                         e.dataTransfer.effectAllowed = 'copy';
                         e.dataTransfer.setData('text/plain', m.id);
-                        // sous la souris, seulement le dessin du meuble (pas toute la carte)
-                        const dessin = e.currentTarget.querySelector('svg');
-                        if (dessin) {
-                          const r = dessin.getBoundingClientRect();
-                          e.dataTransfer.setDragImage(dessin, r.width / 2, r.height);
+                        // sous la souris, seulement le dessin du meuble, sans la carte ni son fond
+                        const vide = chargerImageVide();
+                        if (vide?.complete) {
+                          e.dataTransfer.setDragImage(vide, 0, 0);
+                          setApercuGlisse(m.id);
                         }
                       }}
                       onDragEnd={() => {
                         glisseCatalogue.id = null;
+                        setApercuGlisse(null);
                       }}
                       title="Cliquez pour choisir les options, ou glissez sur le plan"
                       className="group relative text-left cursor-grab active:cursor-grabbing p-2.5 rounded-2xl border border-stone-200/80 bg-[#FAF8F5] hover:border-[#C55D45]/50 hover:bg-white transition-colors"

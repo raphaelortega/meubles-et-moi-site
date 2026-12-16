@@ -569,6 +569,7 @@ const VueNiveau: React.FC<VueNiveauProps> = ({ pieces, articles, recents, surbri
   return (
     <div
       ref={boiteRef}
+      data-depot-apercu={glisse && survolDepot ? '' : undefined}
       className={`${className ?? ''} outline-none ${survolDepot ? 'ring-2 ring-inset ring-[#C55D45]/60 rounded-2xl' : ''}`}
       tabIndex={interactif ? -1 : undefined}
       onKeyDown={interactif ? onKeyDown : undefined}
