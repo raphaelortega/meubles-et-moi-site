@@ -105,9 +105,10 @@ export const MEUBLES: Meuble[] = [
   // ----- Salon -----
   {
     id: 'canape', nom: 'Canapé', zone: 'salon',
+    aide: "Angle gauche ou droit : côté de la méridienne quand on regarde le canapé de face.",
     options: [
       choix('places', 'Nombre de places', ['2 places', '3 places', '4 places et +'], '3 places'),
-      choix('forme', 'Type', ['Droit', "D'angle", 'Convertible']),
+      choix('forme', 'Type', ['Droit', "D'angle gauche", "D'angle droit", 'Convertible']),
       matiere(M_ASSISE),
       couleurs('Gris', C_CANAPE),
     ],

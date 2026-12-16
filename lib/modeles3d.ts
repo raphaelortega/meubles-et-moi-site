@@ -64,7 +64,9 @@ const canape: Fabrique = (o) => {
   const D = 0.92;
   const c = teinte(o.couleur, o.matiere === 'Cuir' ? '#9A5A2C' : '#C8C6C1');
   const pc = teinte(o.pieds, PIED_BOIS);
-  const angle = o.forme === "D'angle" || o.forme === 'Méridienne';
+  const angle = o.forme?.startsWith("D'angle") || o.forme === 'Méridienne';
+  // « D'angle » (anciens projets) et « D'angle droit » : méridienne à droite vu de face (côté x = L)
+  const aGauche = o.forme === "D'angle gauche";
   const p: Prim[] = [];
   // pieds
   p.push(box(0.05, 0.05, 0, 0.05, 0.05, 0.1, pc), box(L - 0.1, 0.05, 0, 0.05, 0.05, 0.1, pc), box(0.05, D - 0.1, 0, 0.05, 0.05, 0.1, pc));
@@ -87,7 +89,9 @@ const canape: Fabrique = (o) => {
     p.push(box(L - 0.8, D + 0.65, 0, 0.05, 0.05, 0.1, pc), box(L - 0.1, D + 0.65, 0, 0.05, 0.05, 0.1, pc));
     d = D + 0.75;
   }
-  return { w: L, d, h: 0.82, prims: p, placement: 'mur' };
+  // angle gauche : même canapé en miroir
+  const prims = aGauche ? p.map((q) => (q.k === 'box' ? { ...q, x: L - q.x - q.w } : q)) : p;
+  return { w: L, d, h: 0.82, prims, placement: 'mur' };
 };
 
 const fauteuil: Fabrique = (o) => {
