@@ -18,13 +18,13 @@ export const FAQS: FAQItem[] = [
   {
     theme: 'Mobilier reconditionné seconde main',
     question: 'Pourquoi choisir du mobilier reconditionné et de seconde main ?',
-    answer: `Le mobilier de seconde main coûte moins cher que l’équivalent neuf, et chaque meuble est choisi pour son esthétique, sa solidité et son bon état d’usage. C’est aussi un choix concret pour la planète : en réemployant des meubles qui existent déjà, on évite d’en fabriquer de nouveaux. Sur nos ${nombreRealisationsCo2()} réalisations publiées, plus de ${totalToutesRealisationsTonnes()} de CO₂e ont été évitées (détail du calcul sur notre page méthode CO₂e).`,
+    answer: `À budget égal, le mobilier de seconde main sélectionné par nos soins offre une esthétique, une solidité et un cachet bien supérieurs aux packs neufs d’entrée de gamme. C’est aussi un choix concret pour la planète : en réemployant des meubles qui existent déjà, on évite d’en fabriquer de nouveaux. Sur nos ${nombreRealisationsCo2()} réalisations publiées, plus de ${totalToutesRealisationsTonnes()} de CO₂e ont été évitées (détail du calcul sur notre page méthode CO₂e).`,
   },
   {
     theme: 'Installation & Livraison',
     question: 'Comment se déroulent l’installation et la livraison de meubles à Lyon et sa métropole ?',
     answer:
-      'Nous nous chargeons nous-mêmes de tout l’acheminement dans la métropole de Lyon (Presqu’île, Croix-Rousse, Part-Dieu, Confluence, Villeurbanne…), quel que soit l’étage ; le portage est majoré pour les logements sans ascenseur. Nous montons chaque meuble sur place, puis évacuons protections et emballages pour vous rendre des pièces propres et prêtes à l’usage. Le devis vous est envoyé sous 24 h, et l’installation se fait en général en moins de 48 h après la remise des clés.',
+      'Nous nous chargeons nous-mêmes de tout l’acheminement dans la métropole de Lyon (Presqu’île, Croix-Rousse, Part-Dieu, Confluence, Villeurbanne…), quel que soit l’étage ; le portage est majoré pour les logements sans ascenseur. Nous montons chaque meuble sur place, puis évacuons protections et emballages pour vous rendre des pièces propres et prêtes à louer. Le devis vous est envoyé sous 24 h, et l’installation se fait en général en moins de 48 h après la remise des clés.',
   },
   {
     theme: 'Investissement & Fiscalité LMNP',

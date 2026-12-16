@@ -46,7 +46,7 @@ export const Footer: React.FC = () => {
                 Meubles<span className="text-[#C55D45]">&</span>moi
               </span>
               <span className="text-[11px] tracking-wide text-stone-300 font-medium mt-0.5 block">
-                Ameublement clé en main circulaire • Métropole de Lyon
+                Ameublement clé en main sur-mesure pour location meublée • Lyon
               </span>
             </div>
           </div>
