@@ -123,12 +123,14 @@ type Rectangle = { x: number; y: number; w: number; d: number };
  * Une petite pièce entièrement dans une grande (coin cuisine dans un séjour) découpe la grande si elle
  * occupe tout un côté ; sinon elle est retirée.
  */
-function separer<T extends Rectangle>(pieces: T[]): T[] {
+function separer<T extends Rectangle & { cle: number }>(pieces: T[], liaisons: [number, number][] = []): T[] {
   const tri = [...pieces].sort((a, b) => b.w * b.d - a.w * a.d);
   const gardees: T[] = [];
   const MIN = 0.8;
   for (const brute of tri) {
     let p: T | null = { ...brute };
+    // grandes pièces dans lesquelles celle-ci était dessinée : pas de mur entre elles
+    const dans: T[] = [];
     for (const g of gardees) {
       if (!p) break;
       const ox = Math.min(p.x + p.w, g.x + g.w) - Math.max(p.x, g.x);
@@ -139,10 +141,10 @@ function separer<T extends Rectangle>(pieces: T[]): T[] {
         // la petite pièce occupe toute une bande de la grande : on retire cette bande de la grande
         const pleineLargeur = p.w >= g.w * 0.7;
         const pleineHauteur = p.d >= g.d * 0.7;
-        if (pleineHauteur && Math.abs(p.x - g.x) < 0.3 && g.w - p.w >= MIN) { p = { ...p, y: g.y, d: g.d }; g.x = arrondir(p.x + p.w); g.w = arrondir(g.w - p.w); continue; }
-        if (pleineHauteur && Math.abs(p.x + p.w - g.x - g.w) < 0.3 && g.w - p.w >= MIN) { p = { ...p, y: g.y, d: g.d }; g.w = arrondir(p.x - g.x); continue; }
-        if (pleineLargeur && Math.abs(p.y - g.y) < 0.3 && g.d - p.d >= MIN) { p = { ...p, x: g.x, w: g.w }; g.y = arrondir(p.y + p.d); g.d = arrondir(g.d - p.d); continue; }
-        if (pleineLargeur && Math.abs(p.y + p.d - g.y - g.d) < 0.3 && g.d - p.d >= MIN) { p = { ...p, x: g.x, w: g.w }; g.d = arrondir(p.y - g.y); continue; }
+        if (pleineHauteur && Math.abs(p.x - g.x) < 0.3 && g.w - p.w >= MIN) { p = { ...p, y: g.y, d: g.d }; g.x = arrondir(p.x + p.w); g.w = arrondir(g.w - p.w); dans.push(g); continue; }
+        if (pleineHauteur && Math.abs(p.x + p.w - g.x - g.w) < 0.3 && g.w - p.w >= MIN) { p = { ...p, y: g.y, d: g.d }; g.w = arrondir(p.x - g.x); dans.push(g); continue; }
+        if (pleineLargeur && Math.abs(p.y - g.y) < 0.3 && g.d - p.d >= MIN) { p = { ...p, x: g.x, w: g.w }; g.y = arrondir(p.y + p.d); g.d = arrondir(g.d - p.d); dans.push(g); continue; }
+        if (pleineLargeur && Math.abs(p.y + p.d - g.y - g.d) < 0.3 && g.d - p.d >= MIN) { p = { ...p, x: g.x, w: g.w }; g.d = arrondir(p.y - g.y); dans.push(g); continue; }
         p = null;
         break;
       }
@@ -154,10 +156,58 @@ function separer<T extends Rectangle>(pieces: T[]): T[] {
       else p = { ...p, y: arrondir(g.y + g.d), d: arrondir(p.y + p.d - g.y - g.d) };
       if (p.w < MIN || p.d < MIN) p = null;
     }
-    if (p) gardees.push(p);
+    if (p) {
+      gardees.push(p);
+      for (const g of dans) liaisons.push([p.cle, g.cle]);
+    }
   }
   // les rognages successifs peuvent recréer un léger recouvrement : on ne garde que des pièces encore valides
   return gardees.filter((p) => p.w >= MIN && p.d >= MIN);
+}
+
+/**
+ * Referme les petits espaces entre deux pièces voisines (souvent l'épaisseur d'un mur laissée par la lecture) :
+ * sinon chaque pièce aurait son propre mur extérieur au milieu du logement, même sur un côté ouvert.
+ * La pièce du bas (ou de droite) est prolongée jusqu'à sa voisine, si l'espace ainsi comblé est libre.
+ */
+function recoller<T extends Rectangle>(pieces: T[]): T[] {
+  const ECART_MAX = 0.4;
+  const libre = (r: Rectangle, sauf: T[]) =>
+    pieces.every((q) => sauf.includes(q) || Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x) <= 0.02 || Math.min(r.y + r.d, q.y + q.d) - Math.max(r.y, q.y) <= 0.02);
+  for (const p of pieces) {
+    for (const q of pieces) {
+      if (p === q) continue;
+      // q sous p
+      const ecartY = arrondir(q.y - (p.y + p.d));
+      const communX = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x);
+      if (ecartY > 0.01 && ecartY <= ECART_MAX && communX >= 0.3) {
+        const bande = { x: Math.max(p.x, q.x), y: p.y + p.d, w: communX, d: ecartY };
+        if (libre(bande, [p, q])) { q.y = arrondir(p.y + p.d); q.d = arrondir(q.d + ecartY); }
+      }
+      // q à droite de p
+      const ecartX = arrondir(q.x - (p.x + p.w));
+      const communY = Math.min(p.y + p.d, q.y + q.d) - Math.max(p.y, q.y);
+      if (ecartX > 0.01 && ecartX <= ECART_MAX && communY >= 0.3) {
+        const bande = { x: p.x + p.w, y: Math.max(p.y, q.y), w: ecartX, d: communY };
+        if (libre(bande, [p, q])) { q.x = arrondir(p.x + p.w); q.w = arrondir(q.w + ecartX); }
+      }
+    }
+  }
+  return pieces;
+}
+
+/** Côté commun de deux pièces qui se touchent, vu depuis a : côté, début et largeur le long du mur */
+function cotesCommuns(a: Piece3D, b: Piece3D): { mur: Cote; centre: number; largeur: number } | null {
+  const pres = (u: number, v: number) => Math.abs(u - v) < 0.06;
+  const communX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const communY = Math.min(a.y + a.d, b.y + b.d) - Math.max(a.y, b.y);
+  const surX = { centre: Math.max(a.x, b.x) + communX / 2 - a.x, largeur: communX };
+  const surY = { centre: Math.max(a.y, b.y) + communY / 2 - a.y, largeur: communY };
+  if (communX > 0.2 && pres(a.y + a.d, b.y)) return { mur: 'sud', ...surX };
+  if (communX > 0.2 && pres(a.y, b.y + b.d)) return { mur: 'nord', ...surX };
+  if (communY > 0.2 && pres(a.x + a.w, b.x)) return { mur: 'est', ...surY };
+  if (communY > 0.2 && pres(a.x, b.x + b.w)) return { mur: 'ouest', ...surY };
+  return null;
 }
 
 /** Origine au coin haut gauche (d'un niveau) ; les bords proches de 0 deviennent des murs extérieurs */
@@ -179,7 +229,8 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
   const brutes = (Array.isArray(lu.pieces) ? lu.pieces : [])
     .map((p) => ({ ...p, x: nombre(p.x), y: nombre(p.y), largeur: nombre(p.largeur), profondeur: nombre(p.profondeur) }))
     .filter((p) => [p.x, p.y, p.largeur, p.profondeur].every((v) => !Number.isNaN(v)) && p.largeur >= 0.6 && p.profondeur >= 0.6)
-    .slice(0, 24);
+    .slice(0, 24)
+    .map((p, cle) => ({ ...p, cle }));
   if (brutes.length === 0) return [];
 
   // niveaux (duplex, mezzanine…) : chacun a ses coordonnées, ils sont dessinés côte à côte
@@ -190,8 +241,9 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
   type Brute = (typeof brutes)[number];
   const recalees: (Brute & { w: number; d: number; ox: number; niveau: number; nomNiveau?: string })[] = [];
   let ox = 0;
+  const liaisons: [number, number][] = [];
   numeros.forEach((n, rang) => {
-    const pieces = separer(recaler(brutes.filter((p) => niveauDe(p) === n)));
+    const pieces = recoller(separer(recaler(brutes.filter((p) => niveauDe(p) === n)), liaisons));
     if (pieces.length === 0) return;
     const lu1 = Array.isArray(lu.niveaux) ? lu.niveaux.find((v) => v && nombre(v.numero) === n)?.nom : undefined;
     const nomNiveau = plusieurs ? (typeof lu1 === 'string' && lu1.trim() ? lu1.trim().slice(0, 24) : `Niveau ${rang + 1}`) : undefined;
@@ -216,7 +268,7 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     return numeroter ? `${base}-${n}` : n === 1 ? base : `${base}-${n}`;
   };
 
-  return recalees.map((p) => {
+  const resultat = recalees.map((p) => {
     let type: TypePiece;
     let id: string;
     if (p === principale && !aSejour) {
@@ -280,6 +332,21 @@ export function convertirPlan(lu: PlanLu): Piece3D[] {
     if (p.nomNiveau) Object.assign(piece, { niveau: p.niveau, nomNiveau: p.nomNiveau, ox: p.ox });
     return piece;
   });
+
+  // pas de mur entre deux morceaux d'une même pièce (pièce en L), ni autour d'un coin dessiné dans une pièce
+  // (coin cuisine dans le séjour) : le côté commun devient ouvert
+  const lies = (i: number, j: number) => liaisons.some(([a, b]) => (a === recalees[i].cle && b === recalees[j].cle) || (a === recalees[j].cle && b === recalees[i].cle));
+  resultat.forEach((a, i) => {
+    resultat.forEach((b, j) => {
+      if (j <= i || (a.ox ?? 0) !== (b.ox ?? 0) || a.type === 'exterieur' || b.type === 'exterieur') return;
+      const memePiece = a.nom === b.nom && a.type === b.type;
+      if (!memePiece && !lies(i, j)) return;
+      const commun = cotesCommuns(a, b);
+      if (!commun) return;
+      a.ouvertures = [...(a.ouvertures ?? []), { ...commun, centre: arrondir(commun.centre), largeur: arrondir(commun.largeur), type: 'passage' }];
+    });
+  });
+  return resultat;
 }
 
 const m = (v: number) => v.toFixed(2).replace(/0$/, '').replace('.', ',');

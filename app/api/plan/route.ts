@@ -61,7 +61,7 @@ On te donne un plan (photo, scan, capture ou PDF). Il faut le reproduire fidèle
 
 Méthode, dans l'ordre :
 1. Relevé (champ releve) : parcours tout le plan et note chaque texte écrit (noms de pièces, surfaces en m², cotes) et chaque équipement dessiné (évier, plaques de cuisson, plan de travail, réfrigérateur, baignoire, douche, lavabo, WC, placards), avec sa position dans le logement. Note aussi l'échelle : cotes écrites, surfaces indiquées, ou à défaut une porte standard (≈ 0,80 m).
-2. Découpe en pièces : chaque pièce est un rectangle aligné sur les axes de l'image, en mètres, origine au coin haut gauche du logement, x vers la droite, y vers le bas. Les rectangles se touchent comme sur le plan et ne se chevauchent pas. Une pièce en L devient deux rectangles portant le même nom. Les surfaces indiquées sur le plan doivent être respectées (largeur × profondeur ≈ surface écrite).
+2. Découpe en pièces : chaque pièce est un rectangle aligné sur les axes de l'image, en mètres, origine au coin haut gauche du logement, x vers la droite, y vers le bas. Les rectangles se touchent comme sur le plan et ne se chevauchent pas : deux pièces voisines partagent exactement la même coordonnée de bord, sans espace pour l'épaisseur des murs. Une pièce en L devient deux rectangles portant le même nom. Les surfaces indiquées sur le plan doivent être respectées (largeur × profondeur ≈ surface écrite).
 3. Vérification : chaque nom de pièce écrit sur le plan et chaque zone équipée du relevé correspond à un rectangle.
 
 Types :
