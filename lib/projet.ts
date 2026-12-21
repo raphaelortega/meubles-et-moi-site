@@ -22,7 +22,7 @@ export function nouvelArticle(meubleId: string, pieces: Piece3D[], quantite?: nu
 
 export const nombreArticles = (articles: ArticleProjet[]) => articles.reduce((n, a) => n + a.quantite, 0);
 
-/** « 3 places · D'angle · Tissu · Gris clair » */
+/** « 3 places · D'angle droit · Tissu · Gris clair » */
 export function resumeOptions(a: ArticleProjet): string {
   const m = MEUBLE_PAR_ID[a.meubleId];
   if (!m) return '';
@@ -40,8 +40,10 @@ export function nettoyerListe(brut: unknown): ArticleProjet[] {
     .filter((a): a is ArticleProjet => !!a && typeof a === 'object' && typeof a.uid === 'string' && !!MEUBLE_PAR_ID[a.meubleId])
     .map((a) => {
       const m = MEUBLE_PAR_ID[a.meubleId];
+      // ancienne valeur « D'angle » (sans côté) : dessinée méridienne à droite
+      const brutes = a.options?.forme === "D'angle" ? { ...a.options, forme: "D'angle droit" } : a.options;
       const options = Object.fromEntries(
-        m.options.map((o) => [o.id, o.valeurs.includes(a.options?.[o.id]) ? a.options[o.id] : o.defaut]),
+        m.options.map((o) => [o.id, o.valeurs.includes(brutes?.[o.id]) ? brutes[o.id] : o.defaut]),
       );
       const poseValide = (q: unknown): PoseManuelle | null => {
         const v = q as PoseManuelle | null;
